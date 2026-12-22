@@ -289,6 +289,8 @@ const svg = k => `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" st
 const freshState = () => ({role: '', name: '', data: null, view: 'practice', adminTarget: null, adminList: null, activity: null,
   run: null, pick: false, topicFor: null, deckFor: null, newTopic: false, newDeck: false, progDeck: null,
   modal: null, sessCount: 7, loginRole: 'learner', boardFrom: null});
+let S = freshState();
+const isAdmin = () => S.role === 'admin';
 
 /* ---------- Loader ---------- */
 /* Actions that run in the background or during a session; no gear for these */
