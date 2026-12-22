@@ -1324,7 +1324,7 @@ const admFresh = () => ({
   listMode: 'gallery',
   wiz: {step: 1, username: '', displayName: '', password: ''},
   tab: 'activity', calMonth: null, day: null, session: null, sCard: null,
-  deck: null, dCard: null, pDeck: null, pCard: null
+  deck: null, dCard: null, pDeck: null, pCard: null, pFilter: 'all'
 });
 let ADM = admFresh();
 const WIZ_STEPS = [
@@ -1371,10 +1371,10 @@ function sessionStats(sid) {
 }
 
 /* Kanban-style board: one column per topic, one button per deck */
-function topicGroups() {
+function topicGroups(keep = () => true) {
   const names = Object.fromEntries(S.data.topics.map(t => [t.TopicID, t.Name]));
   const groups = {};
-  S.data.decks.slice().sort(byName).forEach(d => {
+  S.data.decks.slice().sort(byName).filter(keep).forEach(d => {
     const k = names[d.TopicID] ? d.TopicID : '';
     (groups[k] = groups[k] || []).push(d);
   });
@@ -1382,9 +1382,9 @@ function topicGroups() {
     .map(k => ({name: k ? names[k] : 'Unfiled', decks: groups[k]}))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
-function topicBoard(action) {
-  const groups = topicGroups();
-  if (!groups.length) return '<p class="muted">No decks yet.</p>';
+function topicBoard(action, keep = () => true) {
+  const groups = topicGroups(keep);
+  if (!groups.length) return '<p class="muted">No decks match this filter.</p>';
   return `<div class="admboard">${groups.map(g => `<div class="kcol">
       <div class="rowb" style="margin-bottom:6px"><strong style="font-family:'Cormorant Garamond',serif;font-size:20px;color:var(--heading)">${esc(g.name)}</strong><span class="muted small">${g.decks.length}</span></div>
       ${g.decks.map(d => `<button class="kcard" data-adm="${action}" data-id="${d.DeckID}">
@@ -1575,16 +1575,22 @@ function deckCardPage() {
 }
 
 /* Progress: topic board, then level board for a deck, then sessions for a card */
+const PROG_FILTERS = [['active', 'Active'], ['inactive', 'Inactive'], ['all', 'All decks']];
+const PROG_KEEP = {active: x => x.open, inactive: x => !x.open, all: () => true};
+function progTopicBoard() {
+  return admSwitch(PROG_FILTERS, ADM.pFilter, 'pFilter')
+    + topicBoard('pOpen', PROG_KEEP[ADM.pFilter] || PROG_KEEP.all);
+}
 function progPage() {
   const s = sessionLevel();
   if (s) return s;
   if (ADM.pCard) return cardSessionsList();
   if (ADM.pDeck) return levelBoardAdm();
-  return topicBoard('pOpen');
+   return progTopicBoard();
 }
 function levelBoardAdm() {
   const d = S.data.decks.find(x => x.DeckID === ADM.pDeck);
-  if (!d) { ADM.pDeck = null; return topicBoard('pOpen'); }
+  if (!d) { ADM.pDeck = null; return progTopicBoard(); }
   const cs = cardsOfDeck(d.DeckID);
   const col = l => {
     const xs = cs.filter(c => +c.Level === l);
@@ -1700,6 +1706,7 @@ async function admClick(e) {
     case 'pBack': Object.assign(ADM, {pDeck: null, pCard: null, session: null, sCard: null}); return go();
     case 'pCardOpen': Object.assign(ADM, {pCard: id, session: null, sCard: null}); return go();
     case 'pCardBack': Object.assign(ADM, {pCard: null, session: null, sCard: null}); return go();
+    case 'pFilter': ADM.pFilter = id; return go();
     case 'setting': return admDialog(id);
     case 'closeDialog': return closeModal();
     case 'saveEdit': return admSaveEdit(id);
