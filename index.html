@@ -288,11 +288,7 @@ const ICON_PATHS = {
 const svg = k => `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON_PATHS[k]}</svg>`;
 const freshState = () => ({role: '', name: '', data: null, view: 'practice', adminTarget: null, adminList: null, activity: null,
   run: null, pick: false, topicFor: null, deckFor: null, newTopic: false, newDeck: false, progDeck: null,
-  modal: null, sessCount: 7, loginRole: 'learner', boardFrom: null,
-  hTab: 'deck', hView: 'list', hGroup: 'month', hDay: null, hMonth: null,
-  hDeck: null, hCardDeck: null, hCard: null, progGroup: 'level', progMonth: null});
-let S = freshState();
-const isAdmin = () => S.role === 'admin';
+  modal: null, sessCount: 7, loginRole: 'learner', boardFrom: null});
 
 /* ---------- Loader ---------- */
 /* Actions that run in the background or during a session; no gear for these */
@@ -693,95 +689,7 @@ function attemptRow(a, opts = {}) {
     ${opts.link ? `<button class="ghost" style="margin-top:10px" data-act="cardProgress" data-id="${esc(a.CardID)}">Open card progress</button>` : ''}`;
   return `<details class="panel attrow" style="padding:0"><summary>${head}</summary><div class="attbody">${body}</div></details>`;
 }
-
-/* List grouped by month, optionally split into weeks (S.hGroup = 'month' | 'week') */
-function groupedList(list, opts = {}) {
-  let html = '', curM = '', curW = 0;
-  sortNewest(list).forEach(a => {
-    const m = a.date.slice(0, 7);
-    if (m !== curM) { html += `<h2 class="section">${esc(monthLabel(m))}</h2>`; curM = m; curW = 0; }
-    if (S.hGroup === 'week') {
-      const w = weekOf(a.date);
-      if (w !== curW) { html += `<div class="whead">Week ${w} · days ${WEEK_RANGE[w]}</div>`; curW = w; }
-    }
-    html += attemptRow(a, opts);
-  });
-  return html;
-}
-
-function calendarHtml(list, opts = {}) {
-  const mv = S.hMonth || nowMonth(), ym = ymOf(mv);
-  const byDay = {};
-  list.forEach(a => { if (a.date.slice(0, 7) === ym) (byDay[a.date] = byDay[a.date] || []).push(a); });
-  const days = new Date(mv.y, mv.m + 1, 0).getDate(), lead = new Date(mv.y, mv.m, 1).getDay();
-  const cells = Array(lead).fill('<div></div>');
-  for (let d = 1; d <= days; d++) {
-    const k = `${ym}-${pad(d)}`, xs = byDay[k] || [];
-    let label = '';
-    if (xs.length === 1) { const c = cardOf(xs[0].CardID); label = esc(c ? c.Front : '(deleted card)'); }
-    else if (xs.length > 1) label = `${xs.length} attempts`;
-    cells.push(`<div class="calday ${xs.length ? 'has' : ''}"><div class="muted small">${d}</div>${xs.length ? `<button class="ghost" data-act="hDay" data-id="${k}">${label}</button>` : ''}</div>`);
-  }
-  const heads = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(w => `<div class="calhead">${w}</div>`).join('');
-  const dayPart = S.hDay && byDay[S.hDay]
-    ? `<h2 class="section">${esc(fmtDay(S.hDay))}</h2>` + sortNewest(byDay[S.hDay]).map(a => attemptRow(a, opts)).join('')
-    : '';
-  return `<div class="rowb" style="margin-bottom:14px"><button class="ghost" data-act="hMonth" data-id="-1">←</button>
-      <h2 style="font-size:26px">${monthTitle(mv)}</h2><button class="ghost" data-act="hMonth" data-id="1">→</button></div>
-    <div class="calgrid">${heads}${cells.join('')}</div>${dayPart}`;
-}
-
-function btnRow(items, current, act) {
-  return `<div class="row" style="margin-bottom:16px">${items.map(([k, l]) => `<button class="${current === k ? 'primary' : ''}" data-act="${act}" data-id="${k}">${l}</button>`).join('')}</div>`;
-}
-function groupBar() {
-  return `<div class="row" style="margin-bottom:18px"><span class="muted small">Group by</span>${[['month', 'Month'], ['week', 'Month + weeks']]
-    .map(([k, l]) => `<button class="${S.hGroup === k ? 'primary' : ''}" data-act="hGroup" data-id="${k}">${l}</button>`).join('')}</div>`;
-}
-function backRow(act, label, title) {
-  return `<div class="rowb" style="margin-bottom:14px"><button class="ghost" data-act="${act}">← ${esc(label)}</button></div>
-    <h2 style="font-size:32px;margin-bottom:14px">${esc(title)}</h2>`;
-}
-function listOrCal(list, opts = {}) {
-  const view = S.hView === 'calendar' ? 'calendar' : 'list';
-  const bar = btnRow([['list', 'List'], ['calendar', 'Calendar']], view, 'hView');
-  if (view === 'calendar') return bar + calendarHtml(list, opts);
-  return bar + groupBar() + (list.length ? groupedList(list, opts) : '<p class="muted">No attempts here yet.</p>');
-}
-
-/* Galleries */
-function deckGallery(action) {
-  const decks = S.data.decks.slice().sort(byName);
-  if (!decks.length) return '<p class="muted">No decks yet.</p>';
-  return `<div class="grid">${decks.map(x => `<button class="tile" data-act="${action}" data-id="${x.DeckID}">
-    <span class="tile-name">${esc(x.Name)}</span><span class="muted small">${esc(topicName(x.TopicID))} · ${x.count} cards</span></button>`).join('')}</div>`;
-}
-function cardGallery(deckId, action) {
-  const cards = S.data.cards.filter(c => c.DeckID === deckId).sort((a, b) => String(a.Front).localeCompare(String(b.Front)));
-  if (!cards.length) return '<p class="muted">No cards in this deck.</p>';
-  return `<div class="grid">${cards.map(c => `<button class="tile" data-act="${action}" data-id="${c.CardID}">
-    <span class="tile-name">${esc(c.Front)}</span>${levelBadge(c.Level)}</button>`).join('')}</div>`;
-}
-
-/* Tabs: All cards | Decks | Cards */
-function histDeck() {
-  if (!S.hDeck) return deckGallery('hDeckPick');
-  const d = S.data.decks.find(x => x.DeckID === S.hDeck);
-  if (!d) { S.hDeck = null; return histDeck(); }
-  const list = enrich(S.data.attempts).filter(a => a.deckId === d.DeckID);
-  return backRow('hDeckBack', 'All decks', d.Name) + listOrCal(list, {link: true});
-}
-function histCard() {
-  if (!S.hCardDeck) return deckGallery('hCardDeckPick');
-  const d = S.data.decks.find(x => x.DeckID === S.hCardDeck);
-  if (!d) { S.hCardDeck = null; S.hCard = null; return histCard(); }
-  if (!S.hCard) return backRow('hCardDeckBack', 'All decks', d.Name) + cardGallery(d.DeckID, 'hCardPick');
-  const c = cardOf(S.hCard);
-  if (!c) { S.hCard = null; return histCard(); }
-  const list = enrich(S.data.attempts).filter(a => a.CardID === c.CardID);
-  return backRow('hCardBack', d.Name, c.Front) + listOrCal(list, {link: false});
-}
-
+  
 /* Activity (learner): same calendar > day > session > card flow as the admin */
 function viewActivity() {
   return '<h1 style="margin-bottom:18px">Activity</h1>' + actPage();
@@ -1138,17 +1046,6 @@ document.addEventListener('click', async e => {
   if (dk) { S.deckFor = dk.dataset.deck; S.newCard = false; return renderView(); }
   const b = e.target.closest('[data-act]'); if (!b) return;
   switch (b.dataset.act) {
-    case 'hTab': S.hTab = b.dataset.id; S.hView = 'list'; S.hDay = null; return renderView();
-    case 'hView': S.hView = b.dataset.id; S.hDay = null; return renderView();
-    case 'hGroup': S.hGroup = b.dataset.id; return renderView();
-    case 'hMonth': S.hMonth = shiftMonth(S.hMonth || nowMonth(), Number(b.dataset.id)); S.hDay = null; return renderView();
-    case 'hDay': S.hDay = b.dataset.id; return renderView();
-    case 'hDeckPick': S.hDeck = b.dataset.id; S.hView = 'list'; S.hDay = null; return renderView();
-    case 'hDeckBack': S.hDeck = null; S.hDay = null; return renderView();
-    case 'hCardDeckPick': S.hCardDeck = b.dataset.id; S.hCard = null; S.hDay = null; return renderView();
-    case 'hCardDeckBack': S.hCardDeck = null; S.hCard = null; S.hDay = null; return renderView();
-    case 'hCardPick': S.hCard = b.dataset.id; S.hView = 'list'; S.hDay = null; return renderView();
-    case 'hCardBack': S.hCard = null; S.hDay = null; return renderView();
     case 'showPick': S.pick = true; return renderView();
     case 'hidePick': S.pick = false; return renderView();
     case 'newTopic': S.newTopic = true; return renderView();
