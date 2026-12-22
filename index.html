@@ -8,8 +8,6 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
-@font-face{font-family:'Glacial Indifference';src:url('fonts/GlacialIndifference-Regular.woff2') format('woff2');font-weight:400;font-display:swap}
-@font-face{font-family:'Glacial Indifference';src:url('fonts/GlacialIndifference-Bold.woff2') format('woff2');font-weight:700;font-display:swap}
 
 :root{
   --dark:#1B2413;--forest:#28351B;--olive:#3D4B2B;--gold:#D4AF61;--antique:#B08945;--champagne:#E6D6B8;
@@ -358,7 +356,7 @@ async function logout(silent) {
   if (!silent) { try { await api('logout'); } catch (e) {} }
   if (S.run) closeRun();
   ['token', 'role', 'name'].forEach(k => localStorage.removeItem(LS[k]));
-  S = freshState();
+    S = freshState(); ADM = admFresh();
   $('#app').classList.add('hidden'); $('#login').classList.remove('hidden');
   $('#loginMsg').textContent = silent ? 'Your session has expired. Please sign in again.' : '';
   setTab('learner');
@@ -468,27 +466,39 @@ function moveCard(cardId, deckId) {
   if (!c || !deckId || c.DeckID === deckId) return;
   return write('moveCard', {cardId, deckId}, 'Card moved');
 }
-
+/* Learner topic board: one column per topic, decks as buttons. Empty topics still show. */
+function topicBoardL() {
+  const topics = topicList();
+  const cols = topics.map(t => ({id: t.TopicID, name: t.Name,
+    decks: S.data.decks.filter(d => d.TopicID === t.TopicID).sort(byName)}));
+  const orphans = S.data.decks.filter(d => !topics.some(t => t.TopicID === d.TopicID)).sort(byName);
+  if (orphans.length) cols.push({id: '', name: 'Unfiled', decks: orphans});
+  if (!cols.length) return '';
+  const head = `font-family:'Cormorant Garamond',serif;font-size:20px;color:var(--heading)`;
+  return `<div class="admboard">${cols.map(g => `<div class="kcol">
+      <div class="rowb" style="margin-bottom:6px">
+        ${g.id ? `<button class="ghost" data-topic="${g.id}" style="${head}">${esc(g.name)}</button>` : `<strong style="${head}">${esc(g.name)}</strong>`}
+        <span class="muted small">${g.decks.length}</span></div>
+      ${g.decks.map(d => `<button class="kcard" data-deck="${d.DeckID}">
+        <span class="front-sm" style="font-size:18px;display:block">${esc(d.Name)}</span>
+        <span class="muted small block" style="margin-top:4px">${d.count} cards · ${STAGE_TXT[d.stage]}</span></button>`).join('')}
+    </div>`).join('')}</div>`;
+}
 function viewDecks() {
   if (S.boardFrom) return boardView();
   if (S.deckFor) return deckPage();
   if (S.topicFor) return topicPage();
   if (S.showAll) return allDecksView();
-  const d = S.data, ro = isAdmin(), topics = topicList();
-  const countIn = id => d.decks.filter(x => x.TopicID === id).length;
-  const newTopicForm = !ro && S.newTopic ? `<form class="panel" data-form="topic">
+  const newTopicForm = S.newTopic ? `<form class="panel" data-form="topic">
       <label>Topic name<input name="name" required autofocus></label>
       <div class="rowb" style="margin-top:12px"><button class="primary" type="submit">Create topic</button>
       <button type="button" class="ghost" data-act="cancelNewTopic">Cancel</button></div></form>` : '';
-  const tiles = topics.map(t => `<button class="tile" data-topic="${t.TopicID}">
-      <span class="tile-name">${esc(t.Name)}</span>
-      <span class="muted small">${countIn(t.TopicID)} deck${countIn(t.TopicID) === 1 ? '' : 's'}</span></button>`).join('');
-  const addTile = ro ? '' : `<button class="tile add" data-act="newTopic"><span>+ New topic</span></button>`;
+  const empty = !topicList().length ? '<p class="muted" style="margin-top:14px">No topics yet.</p>' : '';
   return `<h1>Decks</h1>
-    <p class="muted small" style="margin-bottom:20px">Pick a topic to see its decks.</p>
+    <p class="muted small" style="margin-bottom:20px">Click a deck to open it. Click a topic name to add a deck to that topic.</p>
     ${newTopicForm}
-    <div class="grid">${tiles}${addTile}</div>
-    ${!topics.length && ro ? '<p class="muted" style="margin-top:14px">No topics yet.</p>' : ''}
+    <div class="rowb" style="margin-bottom:14px"><span></span><button data-act="newTopic">+ New topic</button></div>
+    ${topicBoardL()}${empty}
     <div class="rowb" style="margin-top:28px"><h2 class="section" style="margin:0">All decks</h2>
       <button data-act="showAll">Show all decks</button></div>`;
 }
@@ -737,111 +747,11 @@ function viewHistory() {
 }
   
 /* Progress */
-function levelBoard(cards) {
-  const kcard = c => `<button class="kcard" data-act="cardProgress" data-id="${c.CardID}">
-    <span class="front-sm" style="font-size:18px;display:block">${esc(c.Front)}</span>
-    <span class="muted small block" style="margin-top:4px">${+c.Level === 1 ? `${c.Streak || 0} of 2 successes` : (+c.GoalSeconds > 0 ? `goal ${c.GoalSeconds}s` : 'goal not set')}</span></button>`;
-  const col = l => {
-    const xs = cards.filter(c => +c.Level === l);
-    return `<div class="kcol"><div class="rowb" style="margin-bottom:4px">${levelBadge(l)}<span class="muted small">${xs.length}</span></div>
-      ${xs.map(kcard).join('') || '<p class="muted small" style="margin-top:10px">No cards</p>'}</div>`;
-  };
-  return `<div class="kanban">${[1, 2, 3].map(col).join('')}</div>`;
-}
-
-function weekBoard(deck, cards) {
-  const mv = S.progMonth || nowMonth(), ym = ymOf(mv);
-  const att = enrich(S.data.attempts).filter(a => a.deckId === deck.DeckID && a.date.slice(0, 7) === ym);
-  const nav = `<div class="rowb" style="margin-bottom:14px"><button class="ghost" data-act="progMonth" data-id="-1">←</button>
-    <h2 style="font-size:26px">${monthTitle(mv)}</h2><button class="ghost" data-act="progMonth" data-id="1">→</button></div>`;
-  const cols = [1, 2, 3, 4].map(w => {
-    const xs = att.filter(a => weekOf(a.date) === w);
-    const ids = [...new Set(xs.map(a => a.CardID))];
-    const items = ids.map(id => {
-      const c = cardOf(id); if (!c) return '';
-      const mine = xs.filter(a => a.CardID === id), ok = mine.filter(a => isT(a.Success)).length;
-      return `<button class="kcard" data-act="cardProgress" data-id="${id}">
-        <span class="front-sm" style="font-size:18px;display:block">${esc(c.Front)}</span>
-        <span class="muted small block" style="margin-top:4px">${mine.length} attempt${mine.length === 1 ? '' : 's'} · ${ok} successful</span></button>`;
-    }).join('');
-    return `<div class="kcol"><div class="rowb" style="margin-bottom:4px"><span class="badge">Week ${w}</span><span class="muted small">days ${WEEK_RANGE[w]}</span></div>
-      ${items || '<p class="muted small" style="margin-top:10px">No attempts</p>'}</div>`;
-  });
-  return nav + `<div class="kanban kanban4">${cols.join('')}</div>`;
-}
-
 function viewProgress() {
-  const d = S.data;
-  if (!d.decks.length) return '<p class="muted">No decks yet.</p>';
-  if (!d.decks.some(x => x.DeckID === S.progDeck)) S.progDeck = d.decks[0].DeckID;
-  const deck = d.decks.find(x => x.DeckID === S.progDeck);
-  const cards = d.cards.filter(c => c.DeckID === deck.DeckID).sort((a, b) => String(a.Front).localeCompare(String(b.Front)));
-  const n = cards.length || 1;
-  const lv = [1, 2, 3].map(l => cards.filter(c => +c.Level === l).length);
-  const sess = d.sessions.filter(s => s.DeckID === deck.DeckID).sort((a, b) => a.StartedAt - b.StartedAt);
-  const chart = sess.slice(-15).map(s => {
-    const pct = s.total ? Math.round(s.retrieved / s.total * 100) : 0;
-    return `<div title="${new Date(Number(s.StartedAt)).toLocaleDateString()}: ${s.retrieved}/${s.total}" style="flex:1;background:var(--sage);border-radius:6px 6px 2px 2px;min-height:4px;height:${Math.max(4, pct)}%"></div>`;
-  }).join('');
-  const select = `<select data-sel="progDeck" style="max-width:320px">${d.decks.slice().sort(byName).map(x => `<option value="${x.DeckID}" ${x.DeckID === deck.DeckID ? 'selected' : ''}>${esc(x.Name)}</option>`).join('')}</select>`;
-  const group = S.progGroup === 'week' ? 'week' : 'level';
-  const switchBar = btnRow([['level', 'By level'], ['week', 'By week']], group, 'progGroup');
-  return `<div class="rowb" style="margin-bottom:18px"><h1>Progress</h1>${select}</div>
-    <div class="panel">
-      <p class="eyebrow">${cards.length} cards</p>
-      <p style="font-size:18px">Level 1: ${lv[0]} · Level 2: ${lv[1]} · Level 3: ${lv[2]}</p>
-      <div style="height:8px;background:var(--dark);border-radius:6px;overflow:hidden;margin:12px 0 18px"><span style="display:block;height:100%;width:${lv[2] / n * 100}%;background:var(--gold)"></span></div>
-      <p class="eyebrow">Words retrieved per session (last 15)</p>
-      <div style="display:flex;align-items:flex-end;gap:6px;height:110px">${chart || '<span class="muted small">No sessions yet.</span>'}</div>
-    </div>
-    <div class="rowb" style="margin:28px 0 14px"><h2 class="section" style="margin:0">Card board</h2>${switchBar}</div>
-    ${group === 'week' ? weekBoard(deck, cards) : levelBoard(cards)}`;
+  if (!S.data.decks.length) return '<h1>Progress</h1><p class="muted">No decks yet.</p>';
+  return '<h1 style="margin-bottom:18px">Progress</h1>' + progPage();
 }
-
-/* Admin */
-function viewAdmin() {
-  if (!S.adminList) return '<p class="muted">Loading learners…</p>';
-  const rows = S.adminList.map(u => `<tr>
-    <td style="padding:12px 6px"><strong>${esc(u.Username)}</strong><div class="muted small">${esc(u.DisplayName)}</div></td>
-    <td>${u.Active ? 'Yes' : 'No'}</td>
-    <td class="small">${u.LastLogin ? new Date(Number(u.LastLogin)).toLocaleString() : '—'}</td>
-    <td>${u.Sessions}</td>
-    <td class="small">${u.OpenDecks.map(x => `${esc(x.name)} (${STAGE_TXT[x.stage]})`).join('<br>') || '—'}</td>
-    <td><div class="row">
-      <button data-act="viewLearner" data-id="${u.UserID}" data-name="${esc(u.Username)}">View</button>
-      <button data-act="resetPw" data-id="${u.UserID}" data-name="${esc(u.Username)}">Reset password</button>
-      <button data-act="toggleActive" data-id="${u.UserID}" data-on="${u.Active ? 0 : 1}">${u.Active ? 'Deactivate' : 'Activate'}</button>
-      <button data-act="csv" data-id="${u.UserID}">CSV</button></div></td></tr>`).join('');
-  const act = (S.activity || []).map(a => `<tr><td class="small">${new Date(a.time).toLocaleString()}</td><td class="small">${esc(a.who)}</td><td class="small">${esc(a.action)}</td><td class="small">${esc(a.details)}</td></tr>`).join('');
-  const tableStyle = 'width:100%;border-collapse:collapse;font-size:15px';
-  const thStyle = 'text-align:left;color:var(--sub);font-family:Montserrat;font-size:12px;letter-spacing:.06em;text-transform:uppercase;padding:10px 6px';
-  return `<h1>Learners</h1>
-    <p class="muted small" style="margin-bottom:20px">Create learners, reset passwords, and export data.</p>
-    <div class="panel"><h3 style="margin-bottom:14px">Create learner</h3>
-      <form data-form="createLearner" class="rowb" style="align-items:flex-end">
-        <label style="flex:1;min-width:150px">Username<input name="username" required></label>
-        <label style="flex:1;min-width:150px">Display name<input name="displayName" required></label>
-        <label style="flex:1;min-width:150px">Starting 5-digit password<input name="password" inputmode="numeric" maxlength="5" pattern="\\d{5}" required></label>
-        <button class="primary" type="submit">Create learner</button>
-      </form></div>
-    <div class="rowb" style="margin:28px 0 12px"><h2 class="section" style="margin:0">All learners</h2><button data-act="csvAll">Export all data (CSV)</button></div>
-    <div class="panel" style="padding:8px 16px;overflow-x:auto"><table style="${tableStyle}">
-      <tr style="${thStyle}"><th>Learner</th><th>Active</th><th>Last login</th><th>Sessions</th><th>Open decks</th><th></th></tr>${rows}</table></div>
-    <h2 class="section">Activity log</h2>
-    <div class="panel" style="padding:8px 16px;overflow-x:auto"><table style="${tableStyle}">
-      <tr style="${thStyle}"><th>When</th><th>Who</th><th>Action</th><th>Details</th></tr>${act}</table></div>`;
-}
-
-async function downloadCsv(userId) {
-  try {
-    const r = await api('adminExportCsv', {userId});
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([r.csv], {type: 'text/csv'}));
-    a.download = userId ? 'learner-attempts.csv' : 'all-attempts.csv';
-    a.click();
-  } catch (err) { toast(err.message); }
-}
-
+  
 /* ---------- Card and progress modal ---------- */
 function openModal(m) { S.modal = m; renderModal(); $('#modal').classList.remove('hidden'); }
 function closeModal() { S.modal = null; $('#sheet').innerHTML = ''; $('#modal').classList.add('hidden'); }
@@ -1170,9 +1080,10 @@ function runClick(e) {
 document.addEventListener('click', async e => {
   if (S.run && e.target.closest('#run')) return runClick(e);
   if (e.target.id === 'modal') return closeModal();
-  if (isAdmin() && e.target.closest('[data-adm]')) return admClick(e);
+  if (e.target.closest('[data-adm]')) return admClick(e);
   const nav = e.target.closest('[data-view]');
   if (nav) {
+    admSubReset();
     if (nav.dataset.view === 'decks') { S.deckFor = null; S.topicFor = null; S.newTopic = false; S.newDeck = false; S.showAll = false; S.boardFrom = null; }
     if (nav.dataset.view !== 'practice') S.pick = false;
     if (isAdmin()) { S.adminTarget = null; S.data = null; }
@@ -1197,8 +1108,6 @@ document.addEventListener('click', async e => {
     case 'hCardDeckBack': S.hCardDeck = null; S.hCard = null; S.hDay = null; return renderView();
     case 'hCardPick': S.hCard = b.dataset.id; S.hView = 'list'; S.hDay = null; return renderView();
     case 'hCardBack': S.hCard = null; S.hDay = null; return renderView();
-    case 'progGroup': S.progGroup = b.dataset.id; return renderView();
-    case 'progMonth': S.progMonth = shiftMonth(S.progMonth || nowMonth(), Number(b.dataset.id)); return renderView();
     case 'showAll': S.showAll = true; S.allView = S.allView || 'list'; return renderView();
     case 'hideAll': S.showAll = false; return renderView();
     case 'allView': S.allView = b.dataset.id; return renderView();
@@ -1260,11 +1169,7 @@ document.addEventListener('submit', async e => {
     if (ok) closeModal();
     return;
   }
-  if (kind === 'createLearner') {
-    if (!/^\d{5}$/.test(v.password)) return toast('Password must be exactly 5 digits.');
-    const ok = await write('adminCreateLearner', {username: v.username, displayName: v.displayName, password: v.password}, 'Learner created');
-    if (ok) f.reset();
-  }
+
 });
 document.addEventListener('input', e => {
   if (e.target.closest && e.target.closest('#cardForm')) updatePreview();
@@ -1300,7 +1205,7 @@ document.addEventListener('change', e => {
   if (e.target.dataset && e.target.dataset.moveCard !== undefined) moveCard(e.target.dataset.moveCard, e.target.value);
 });
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape' && S.modal) { closeModal(); return; }
+  if (e.key === 'Escape' && !$('#modal').classList.contains('hidden')) { closeModal(); return; }
   const r = S.run;
   if (!r || (e.target.matches && e.target.matches('input,textarea,select'))) return;
   if (e.key === ' ') {
@@ -1459,9 +1364,25 @@ async function wizCreate() {
     {username: w.username.trim(), displayName: (w.displayName || w.username).trim(), password: w.password}, 'Learner created');
   if (ok) { ADM.wiz = admFresh().wiz; renderView(); }
 }
-
+/* Activity timeline: newest first, grouped by local day */
+function activityTimeline() {
+  const items = (S.activity || []).slice().sort((a, b) => Number(b.time) - Number(a.time));
+  if (!items.length) return '<p class="muted small">No activity yet.</p>';
+  const byDay = {};
+  items.forEach(a => { const k = dayKey(a.time); (byDay[k] = byDay[k] || []).push(a); });
+  return Object.keys(byDay).sort((x, y) => y.localeCompare(x)).map(k => `
+    <h2 class="section">${esc(fmtDay(k))}</h2>
+    <div class="list">${byDay[k].map(a => `<div class="row-item">
+      <span style="min-width:0">
+        <strong>${esc(a.action)}</strong>
+        <span class="muted small block" style="margin-top:2px">${esc(a.who)}${a.details ? ' · ' + esc(a.details) : ''}</span>
+      </span>
+      <span class="meta">${timeOf(a.time)}</span>
+    </div>`).join('')}</div>`).join('');
+}
 /* Learners: gallery of names, with a list switch */
-function viewLearners() {
+
+  function viewLearners() {
   if (!S.adminList) return '<p class="muted">Loading learners…</p>';
   const list = S.adminList.slice().sort((a, b) =>
     String(a.DisplayName).localeCompare(String(b.DisplayName), undefined, {sensitivity: 'base'}));
@@ -1470,7 +1391,8 @@ function viewLearners() {
   const body = mode === 'list'
     ? `<div class="list">${list.map(u => `<button class="row-item" data-adm="openLearner" data-id="${u.UserID}"><strong>${esc(u.DisplayName)}</strong></button>`).join('')}</div>`
     : `<div class="grid">${list.map(u => `<button class="tile" data-adm="openLearner" data-id="${u.UserID}"><span class="tile-name">${esc(u.DisplayName)}</span></button>`).join('')}</div>`;
-  return `<h1 style="margin-bottom:18px">Learners</h1>${admSwitch([['gallery', 'Gallery'], ['list', 'List']], mode, 'listMode')}${body}`;
+  return `<h1 style="margin-bottom:18px">Learners</h1>${admSwitch([['gallery', 'Gallery'], ['list', 'List']], mode, 'listMode')}${body}
+    <h2 class="section">Activity</h2>${activityTimeline()}`;
 }
 
 /* One learner: header, then four tabs */
@@ -1717,7 +1639,6 @@ async function admClick(e) {
   }
 }
 
-/* ---------- Boot ---------- */
 /* ---------- Boot ---------- */
 (function boot() {
   $('#apiUrl').value = localStorage.getItem(LS.api) || DEFAULT_API;
