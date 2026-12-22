@@ -481,11 +481,17 @@ function viewPractice() {
       </div>
       <details class="panel" style="margin-top:28px"><summary>How deck slots work</summary>${SLOT_RULES}</details>`;
   }
-  const list = S.data.decks.slice().sort(byName).map(x => {
+  const tiles = S.data.decks.slice().sort(byName).map(x => {
     const why = used[x.DeckID] ? 'Already practised today' : x.count === 0 ? 'No cards yet' : (x.reason || '');
     return canStart(x)
-      ? `<button class="deckpick" data-start="${x.DeckID}"><span><strong>${esc(x.Name)}</strong><span class="muted small block">${esc(topicName(x.TopicID))} · ${x.count} cards</span></span><span class="badge ok">${STAGE_TXT[x.stage]}</span></button>`
-      : `<div class="deckpick off"><span><strong>${esc(x.Name)}</strong><span class="small block">${esc(why)}</span></span><span class="badge">${STAGE_TXT[x.stage]}</span></div>`;
+      ? `<button class="tile" data-start="${x.DeckID}">
+          <span class="tile-name">${esc(x.Name)}</span>
+          <span class="muted small">${esc(topicName(x.TopicID))} · ${x.count} cards</span>
+          <span class="badge ok">${STAGE_TXT[x.stage]}</span></button>`
+      : `<div class="tile" style="opacity:.65">
+          <span class="tile-name">${esc(x.Name)}</span>
+          <span class="small">${esc(why)}</span>
+          <span class="badge">${STAGE_TXT[x.stage]}</span></div>`;
   }).join('');
   return `<div class="rowb">
       <div><p class="eyebrow">Choose a deck</p><h2>Practice session</h2></div>
@@ -493,7 +499,7 @@ function viewPractice() {
     </div>
     <label class="inline-field">Cards per session<input id="sessCount" type="number" min="1" max="30" value="${S.sessCount}"></label>
     <p class="muted small" style="margin-bottom:20px">Recommended: 7. Level 3 cards are added on top.</p>
-    ${list || '<p class="muted">No decks yet. Create one in the Decks tab.</p>'}`;
+    ${tiles ? `<div class="grid">${tiles}</div>` : '<p class="muted">No decks yet. Create one in the Decks tab.</p>'}`;
 }
 
 /* Decks: gallery of topics, topic page, deck page, and all-decks list */
