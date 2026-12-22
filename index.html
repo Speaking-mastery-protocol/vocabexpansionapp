@@ -183,6 +183,11 @@ button.kcard{display:block;width:100%;text-align:left;margin-top:10px;padding:12
 .attrow summary:hover{background:rgba(230,214,184,.04)}
 .attrow[open] summary{border-bottom:1px solid var(--line)}
 .attrow .attbody{padding:12px 16px 16px}
+.fab{position:fixed;right:24px;bottom:24px;z-index:6;border-radius:999px;padding:14px 22px;box-shadow:0 10px 30px rgba(0,0,0,.35)}
+.kboard{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px;align-items:start;margin-bottom:90px}
+.kcol.over{border-color:var(--gold)}
+.dcard{background:var(--dark);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-top:10px;cursor:grab}
+.dcard select{font-size:13px;min-height:36px;padding:6px 8px;margin-top:8px}
 </style>
 </head>
 <body>
@@ -255,8 +260,8 @@ const ICON_PATHS = {
 const svg = k => `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON_PATHS[k]}</svg>`;
 const freshState = () => ({role: '', name: '', data: null, view: 'practice', adminTarget: null, adminList: null, activity: null,
   run: null, pick: false, topicFor: null, deckFor: null, newTopic: false, newDeck: false, progDeck: null,
-  modal: null, sessCount: 7, loginRole: 'learner',
-  hTab: 'all', hView: 'list', hGroup: 'month', hDay: null, hMonth: null,
+  modal: null, sessCount: 7, loginRole: 'learner', boardFrom: null,
+  hTab: 'deck', hView: 'list', hGroup: 'month', hDay: null, hMonth: null,
   hDeck: null, hCardDeck: null, hCard: null, progGroup: 'level', progMonth: null});
 let S = freshState();
 const isAdmin = () => S.role === 'admin';
@@ -390,19 +395,6 @@ function cardIcons(c) {
   if (isAdmin()) return btn('cardProgress', 'View progress', 'chart');
   return btn('editCard', 'Edit card', 'edit') + btn('delCard', 'Delete card', 'trash', 'danger') + btn('cardProgress', 'View progress', 'chart');
 }
-function cardRow(c) {
-  const extra = +c.Level === 1 ? `${c.Streak || 0} of 2 successes` : `goal ${+c.GoalSeconds > 0 ? c.GoalSeconds + 's' : 'not set'}`;
-  return `<article class="cardrow">
-    <div class="cardtext"><div class="front-sm">${esc(c.Front)}</div>
-      <div class="muted small" style="margin-top:4px">${levelBadge(c.Level)} <span style="margin-left:6px">${c.WordCount} words · ${extra}</span></div></div>
-    <div class="icons">${cardIcons(c)}</div>
-  </article>`;
-}
-const listDecks = decks => decks.length
-  ? `<div class="list">${decks.map(x => `<button class="row-item" data-deck="${x.DeckID}">
-      <span><strong>${esc(x.Name)}</strong><span class="muted small block">${esc(topicName(x.TopicID))}</span></span>
-      <span class="meta">${x.count} cards · ${STAGE_TXT[x.stage]}${x.open ? ' · Open' : ''}</span></button>`).join('')}</div>`
-  : '<p class="muted">No decks yet.</p>';
 
 /* ---------- Navigation and rendering ---------- */
 function show(v) {
@@ -458,7 +450,26 @@ function viewPractice() {
 }
 
 /* Decks: gallery of topics, topic page, deck page, and all-decks list */
+const LOST = 'Lost Cards';
+
+function cardTile(c) {
+  const extra = +c.Level === 1 ? `${c.Streak || 0} of 2 successes` : `goal ${+c.GoalSeconds > 0 ? c.GoalSeconds + 's' : 'not set'}`;
+  return `<div class="tile">
+    <span class="tile-name">${esc(c.Front)}</span>
+    ${levelBadge(c.Level)}
+    <span class="muted small">${c.WordCount} words · ${extra}</span>
+    <div class="icons" style="margin-top:auto">${cardIcons(c)}</div>
+  </div>`;
+}
+
+function moveCard(cardId, deckId) {
+  const c = S.data.cards.find(x => x.CardID === cardId);
+  if (!c || !deckId || c.DeckID === deckId) return;
+  return write('moveCard', {cardId, deckId}, 'Card moved');
+}
+
 function viewDecks() {
+  if (S.boardFrom) return boardView();
   if (S.deckFor) return deckPage();
   if (S.topicFor) return topicPage();
   if (S.showAll) return allDecksView();
@@ -482,22 +493,13 @@ function viewDecks() {
 }
 
 function allDecksView() {
-  const decks = S.data.decks.slice().sort(byName), mode = S.allView || 'list';
-  const bar = `<div class="rowb" style="margin-bottom:18px"><button class="ghost" data-act="hideAll">← Topics</button>
-    <div class="row"><button class="${mode === 'list' ? 'primary' : ''}" data-act="allView" data-id="list">List</button>
-    <button class="${mode === 'gallery' ? 'primary' : ''}" data-act="allView" data-id="gallery">Gallery</button></div></div>`;
+  const decks = S.data.decks.slice().sort(byName);
+  const bar = `<div class="rowb" style="margin-bottom:18px"><button class="ghost" data-act="hideAll">← Topics</button></div>`;
   const head = `<h1>All decks</h1><p class="muted small" style="margin-bottom:20px">${decks.length} deck${decks.length === 1 ? '' : 's'}</p>`;
   if (!decks.length) return bar + head + '<p class="muted">No decks yet.</p>';
-  if (mode === 'gallery') {
-    const groups = ['stage1', 'stage2', 'mastered', 'empty'].map(k => [k, decks.filter(x => x.stage === k)]).filter(([, xs]) => xs.length);
-    return bar + head + groups.map(([k, xs]) => `<h2 class="section">${STAGE_TXT[k]}</h2><div class="grid">${xs.map(x => `<button class="tile" data-deck="${x.DeckID}">
-      <span class="tile-name">${esc(x.Name)}</span><span class="muted small">${esc(topicName(x.TopicID))} · ${x.count} cards</span></button>`).join('')}</div>`).join('');
-  }
-  return bar + head + `<div class="panel tablewrap"><table style="width:100%;border-collapse:collapse;font-size:15px">
-    <tr style="text-align:left;color:var(--sub);font-family:Montserrat;font-size:12px;letter-spacing:.06em;text-transform:uppercase">
-      <th style="padding:10px 6px">Name</th><th>Category</th><th>Cards</th><th>Level</th></tr>
-    ${decks.map(x => `<tr style="border-top:1px solid var(--line)"><td style="padding:12px 6px"><button class="ghost" data-deck="${x.DeckID}">${esc(x.Name)}</button></td>
-      <td>${esc(topicName(x.TopicID))}</td><td>${x.count}</td><td>${STAGE_TXT[x.stage]}</td></tr>`).join('')}</table></div>`;
+  const groups = ['stage1', 'stage2', 'mastered', 'empty'].map(k => [k, decks.filter(x => x.stage === k)]).filter(([, xs]) => xs.length);
+  return bar + head + groups.map(([k, xs]) => `<h2 class="section">${STAGE_TXT[k]}</h2><div class="grid">${xs.map(x => `<button class="tile" data-deck="${x.DeckID}">
+    <span class="tile-name">${esc(x.Name)}</span><span class="muted small">${esc(topicName(x.TopicID))} · ${x.count} cards</span></button>`).join('')}</div>`).join('');
 }
 
 function topicPage() {
@@ -509,12 +511,15 @@ function topicPage() {
       <label>Deck name<input name="name" required autofocus></label>
       <div class="rowb" style="margin-top:12px"><button class="primary" type="submit">Create deck</button>
       <button type="button" class="ghost" data-act="cancelNewDeck">Cancel</button></div></form>` : '';
+  const tiles = decks.length ? `<div class="grid">${decks.map(x => `<button class="tile" data-deck="${x.DeckID}">
+      <span class="tile-name">${esc(x.Name)}</span><span class="muted small">${x.count} cards · ${STAGE_TXT[x.stage]}</span></button>`).join('')}</div>`
+    : '<p class="muted">No decks yet.</p>';
   return `<div class="rowb" style="margin-bottom:18px"><button class="ghost" data-act="backTopics">← All topics</button>
       ${ro ? '' : '<button class="primary" data-act="newDeck">New deck</button>'}</div>
     <h1>${esc(t.Name)}</h1>
     <p class="muted small" style="margin-bottom:20px">${decks.length} deck${decks.length === 1 ? '' : 's'}</p>
     ${newDeckForm}
-    ${listDecks(decks).replace(/<span class="muted small block">[^<]*<\/span>/g, '')}`;
+    ${tiles}`;
 }
 
 function deckPage() {
@@ -526,13 +531,40 @@ function deckPage() {
   const status = x.open ? 'Open' : (x.reason ? esc(x.reason) : STAGE_TXT[x.stage]);
   const openBtn = !ro && !x.open && x.canOpen ? `<button class="primary" data-act="openDeck" data-id="${x.DeckID}">Open deck</button>` : '';
   const addBtn = ro ? '' : `<button data-act="newCard">Add card</button>`;
+  const delBtn = ro || x.Name === LOST ? '' : `<button class="ghost" data-act="delDeck" data-id="${x.DeckID}">Delete deck</button>`;
+  const fab = ro ? '' : `<button class="primary lg fab" data-act="openBoard">Add to a deck</button>`;
   const warn = cards.length > 7 ? `<p class="info">Recommended: 7 cards per session. This deck has ${cards.length}.</p>` : '';
   return `<div class="rowb" style="margin-bottom:18px"><button class="ghost" data-act="backDeck">${backLabel}</button>
-      <div class="row">${openBtn}${addBtn}</div></div>
+      <div class="row">${openBtn}${addBtn}${delBtn}</div></div>
     <h1>${esc(x.Name)}</h1>
     <p class="muted small" style="margin-bottom:20px">${esc(STAGE_TXT[x.stage])} · ${cards.length} card${cards.length === 1 ? '' : 's'} · ${status}</p>
     ${warn}
-    ${cards.length ? cards.map(cardRow).join('') : '<p class="muted">No cards yet. Add your first card.</p>'}`;
+    ${cards.length ? `<div class="grid">${cards.map(cardTile).join('')}</div>` : '<p class="muted">No cards yet. Add your first card.</p>'}
+    ${fab}`;
+}
+
+/* Kanban board: one column per deck, cards draggable, plus a "Move to…" menu for phones */
+function boardView() {
+  const from = S.data.decks.find(k => k.DeckID === S.boardFrom);
+  if (!from) { S.boardFrom = null; return viewDecks(); }
+  const decks = S.data.decks.slice().sort((a, b) => (a.DeckID === from.DeckID ? -1 : b.DeckID === from.DeckID ? 1 : byName(a, b)));
+  const cols = decks.map(d => {
+    const cs = S.data.cards.filter(c => c.DeckID === d.DeckID).sort((a, b) => String(a.Front).localeCompare(String(b.Front)));
+    const others = S.data.decks.filter(x => x.DeckID !== d.DeckID).sort(byName);
+    const items = cs.map(c => `<div class="dcard" draggable="true" data-drag-card="${c.CardID}">
+        <span class="front-sm" style="font-size:18px;display:block">${esc(c.Front)}</span>
+        <select data-move-card="${c.CardID}" aria-label="Move card to a deck"><option value="">Move to…</option>${others.map(o => `<option value="${o.DeckID}">${esc(o.Name)}</option>`).join('')}</select>
+      </div>`).join('');
+    return `<div class="kcol" data-drop-deck="${d.DeckID}">
+      <div class="rowb" style="margin-bottom:2px"><strong style="font-family:'Cormorant Garamond',serif;font-size:20px;color:var(--heading)">${esc(d.Name)}</strong><span class="muted small">${cs.length}</span></div>
+      <p class="muted small" style="margin:0">${esc(topicName(d.TopicID))}</p>
+      ${items || '<p class="muted small" style="margin-top:10px">Drop cards here</p>'}
+    </div>`;
+  }).join('');
+  return `<div class="rowb" style="margin-bottom:18px"><button class="ghost" data-act="closeBoard">← ${esc(from.Name)}</button></div>
+    <h1>Add to a deck</h1>
+    <p class="muted small" style="margin-bottom:20px">Drag a card onto a deck, or use "Move to…" on a card.</p>
+    <div class="kboard">${cols}</div>`;
 }
 
 /* History */
@@ -677,24 +709,8 @@ function cardGallery(deckId, action) {
   return `<div class="grid">${cards.map(c => `<button class="tile" data-act="${action}" data-id="${c.CardID}">
     <span class="tile-name">${esc(c.Front)}</span>${levelBadge(c.Level)}</button>`).join('')}</div>`;
 }
-function allCardsGallery() {
-  const out = S.data.decks.slice().sort(byName).map(d => {
-    const cs = S.data.cards.filter(c => c.DeckID === d.DeckID).sort((a, b) => String(a.Front).localeCompare(String(b.Front)));
-    if (!cs.length) return '';
-    return `<h2 class="section">${esc(d.Name)}</h2><div class="grid">${cs.map(c => `<button class="tile" data-act="cardProgress" data-id="${c.CardID}">
-      <span class="tile-name">${esc(c.Front)}</span>${levelBadge(c.Level)}</button>`).join('')}</div>`;
-  }).join('');
-  return out || '<p class="muted">No cards yet.</p>';
-}
 
 /* Tabs: All cards | Decks | Cards */
-function histAll() {
-  const gallery = S.hView === 'gallery';
-  const bar = btnRow([['list', 'List'], ['gallery', 'Gallery']], gallery ? 'gallery' : 'list', 'hView');
-  if (gallery) return bar + allCardsGallery();
-  const list = enrich(S.data.attempts);
-  return bar + groupBar() + (list.length ? groupedList(list, {showDeck: true, link: true}) : '<p class="muted">No attempts yet.</p>');
-}
 function histDeck() {
   if (!S.hDeck) return deckGallery('hDeckPick');
   const d = S.data.decks.find(x => x.DeckID === S.hDeck);
@@ -714,8 +730,8 @@ function histCard() {
 }
 
 function viewHistory() {
-  const tabs = btnRow([['all', 'All cards'], ['deck', 'Decks'], ['card', 'Cards']], S.hTab, 'hTab');
-  const body = S.hTab === 'deck' ? histDeck() : S.hTab === 'card' ? histCard() : histAll();
+  const tabs = btnRow([['deck', 'Decks'], ['card', 'Cards']], S.hTab === 'card' ? 'card' : 'deck', 'hTab');
+  const body = S.hTab === 'card' ? histCard() : histDeck();
   return tabs + body;
 }
   
@@ -1155,7 +1171,7 @@ document.addEventListener('click', async e => {
   if (e.target.id === 'modal') return closeModal();
   const nav = e.target.closest('[data-view]');
   if (nav) {
-    if (nav.dataset.view === 'decks') { S.deckFor = null; S.topicFor = null; S.newTopic = false; S.newDeck = false; S.showAll = false; }
+    if (nav.dataset.view === 'decks') { S.deckFor = null; S.topicFor = null; S.newTopic = false; S.newDeck = false; S.showAll = false; S.boardFrom = null; }
     if (nav.dataset.view !== 'practice') S.pick = false;
     return show(nav.dataset.view);
   }
@@ -1220,6 +1236,16 @@ document.addEventListener('click', async e => {
     case 'toggleActive': return write('adminSetActive', {userId: b.dataset.id, active: b.dataset.on === '1'}, 'Updated');
     case 'csv': return downloadCsv(b.dataset.id);
     case 'csvAll': return downloadCsv('');
+    case 'openBoard': S.boardFrom = S.deckFor; return renderView();
+case 'closeBoard': S.boardFrom = null; return renderView();
+case 'delDeck': {
+  const x = S.data.decks.find(k => k.DeckID === b.dataset.id);
+  if (!x) return;
+  if (!confirm(`Delete the deck "${x.Name}"? Its cards move to ${LOST}. Practice history is kept.`)) return;
+  const ok = await write('deleteDeck', {deckId: x.DeckID}, 'Deck deleted');
+  if (ok) { S.deckFor = null; renderView(); }
+  return;
+}
   }
 });
 
@@ -1254,7 +1280,6 @@ document.addEventListener('submit', async e => {
     if (ok) f.reset();
   }
 });
-
 document.addEventListener('input', e => {
   if (e.target.closest && e.target.closest('#cardForm')) updatePreview();
   if (e.target.id === 'sessCount') S.sessCount = clampInt(e.target.value, 1, 30, 7);
@@ -1263,7 +1288,31 @@ document.addEventListener('input', e => {
 document.addEventListener('change', e => {
   if (e.target.dataset.sel === 'progDeck') { S.progDeck = e.target.value; renderView(); }
 });
-
+document.addEventListener('dragstart', e => {
+  const c = e.target.closest && e.target.closest('[data-drag-card]');
+  if (c) e.dataTransfer.setData('text/plain', c.dataset.dragCard);
+});
+document.addEventListener('dragover', e => {
+  const col = e.target.closest && e.target.closest('[data-drop-deck]');
+  if (!col) return;
+  e.preventDefault();
+  col.classList.add('over');
+});
+document.addEventListener('dragleave', e => {
+  const col = e.target.closest && e.target.closest('[data-drop-deck]');
+  if (col && !col.contains(e.relatedTarget)) col.classList.remove('over');
+});
+document.addEventListener('drop', e => {
+  const col = e.target.closest && e.target.closest('[data-drop-deck]');
+  if (!col) return;
+  e.preventDefault();
+  col.classList.remove('over');
+  const id = e.dataTransfer.getData('text/plain');
+  if (id) moveCard(id, col.dataset.dropDeck);
+});
+document.addEventListener('change', e => {
+  if (e.target.dataset && e.target.dataset.moveCard !== undefined) moveCard(e.target.dataset.moveCard, e.target.value);
+});
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && S.modal) { closeModal(); return; }
   const r = S.run;
