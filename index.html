@@ -190,6 +190,9 @@ button.kcard{display:block;width:100%;text-align:left;margin-top:10px;padding:12
 .kcol-topic{display:flex;flex-direction:column}
 .kadd{display:flex;justify-content:center;margin-top:auto;padding-top:12px}
 .kadd button{width:44px;min-height:44px;padding:0;font-size:22px;line-height:1}
+.kcol-topic{display:flex;flex-direction:column}
+.kadd{display:flex;justify-content:center;margin-top:auto;padding-top:12px}
+.kadd button{width:44px;min-height:44px;padding:0;font-size:22px;line-height:1}
   /* Loading gear */
 #loader{position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:rgba(27,36,19,.78);backdrop-filter:blur(2px)}
 #loader.hidden{display:none}
@@ -1495,25 +1498,24 @@ function levelBoardAdm() {
   };
   return admHead('pBack', 'All decks', d.Name) + `<div class="kanban">${[1, 2, 3].map(col).join('')}</div>`;
 }
+/* Card history: every attempt for one card, newest first, each expandable */
 function cardSessionsList() {
   const c = cardOf(ADM.pCard);
   if (!c) { ADM.pCard = null; return progPage(); }
-  const at = S.data.attempts.filter(a => a.CardID === c.CardID);
-  const sids = [...new Set(at.map(a => a.SessionID))]
-    .map(sid => ({sid, s: S.data.sessions.find(x => x.SessionID === sid)}))
-    .filter(x => x.s)
-    .sort((x, y) => Number(y.s.StartedAt) - Number(x.s.StartedAt));
-  const rowsHtml = sids.map(({sid, s}) => {
-    const mine = at.filter(a => a.SessionID === sid);
-    const ok = mine.filter(a => isT(a.Success)).length;
-    const got = mine.reduce((t, a) => t + (Number(a.WordsRetrieved) || 0), 0);
-    const tot = mine.reduce((t, a) => t + (Number(a.WordsTotal) || 0), 0);
-    return `<button class="row-item" data-adm="openSession" data-id="${sid}">
-      <span><strong>${esc(fmtDay(sDay(s)))}</strong><span class="muted small block">${esc(deckName(s.DeckID))} · ${mine.length} attempt${mine.length === 1 ? '' : 's'} · ${ok} successful</span></span>
-      <span class="meta">${got}/${tot} blocks</span></button>`;
-  }).join('');
-  return admHead('pCardBack', 'Progress', c.Front) + (rowsHtml
-    ? `<div class="list">${rowsHtml}</div>` : '<p class="muted">No practice sessions yet.</p>');
+  const at = sortNewest(enrich(S.data.attempts.filter(a => a.CardID === c.CardID)));
+  const ok = at.filter(a => isT(a.Success)).length;
+  const best = c.BestSeconds !== '' && c.BestSeconds != null ? fmtT(c.BestSeconds) : '—';
+  const head = `<p class="eyebrow">Card history</p>
+    <h2 style="font-size:30px;margin-bottom:6px">${esc(c.Front)}</h2>
+    <div class="row" style="margin-bottom:14px">${levelBadge(c.Level)}</div>`;
+  const stats = `<div class="stats">
+      <div class="stat"><div class="k">Attempts</div><div class="v">${at.length}</div></div>
+      <div class="stat"><div class="k">Successful</div><div class="v">${ok}</div></div>
+      <div class="stat"><div class="k">Best time</div><div class="v">${best}</div></div>
+    </div>`;
+  const rows = at.map(a => attemptRow(a, {showDeck: true})).join('')
+    || '<p class="muted">No attempts yet.</p>';
+  return admBack('pCardBack', deckName(c.DeckID)) + head + stats + rows;
 }
 
 /* Settings: gallery of four actions */
