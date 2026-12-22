@@ -1,0 +1,1034 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vocab Expansion Training</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Montserrat:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+@font-face{font-family:'Glacial Indifference';src:url('fonts/GlacialIndifference-Regular.woff2') format('woff2');font-weight:400;font-display:swap}
+@font-face{font-family:'Glacial Indifference';src:url('fonts/GlacialIndifference-Bold.woff2') format('woff2');font-weight:700;font-display:swap}
+
+:root{
+  --dark:#1B2413;--forest:#28351B;--olive:#3D4B2B;--gold:#D4AF61;--antique:#B08945;--champagne:#E6D6B8;
+  --ivory:#F5F3EA;--stone:#4A4F43;--sand:#D9D6C8;--sage:#8A9A74;--lsage:#B7C3A1;--charcoal:#0E130B;
+  --line:rgba(230,214,184,.14);--clay:#D99A87;
+  --text:#E6D6B8;          /* body text */
+  --heading:#D4AF61;       /* headings */
+  --sub:#E6D6B8;           /* subheadings */
+  --panel:rgba(40,53,27,.9);
+  --bgimg:url('background.jpg');
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--dark) var(--bgimg) center / cover fixed no-repeat;color:var(--text);font-family:'Glacial Indifference',Montserrat,system-ui,sans-serif;font-size:17px;line-height:1.5;min-height:100vh}
+h1,h2,h3,.prompt,.big-score{font-family:'Cormorant Garamond',Georgia,serif;font-weight:600;margin:0;color:var(--heading)}
+h1{font-size:42px;line-height:1.1;margin-bottom:6px}
+h2{font-size:30px;line-height:1.2;margin-bottom:6px}
+h3{font-size:22px;line-height:1.25;color:var(--sub)}
+p{margin:0 0 10px}
+.lead{font-size:18px;color:var(--text);max-width:560px}
+.eyebrow{font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:var(--sub);font-weight:600;margin-bottom:6px}
+.section{font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:var(--sub);font-weight:600;margin:36px 0 14px}
+.muted{color:var(--text);opacity:.8}
+.small{font-size:14px}
+.block{display:block}
+button,label,.badge,.pill,.tabs,.eyebrow,.section{font-family:Montserrat,system-ui,sans-serif}
+button{font-size:14px;font-weight:600;letter-spacing:.02em;color:var(--text);background:var(--forest);border:1px solid var(--line);border-radius:10px;padding:10px 16px;min-height:44px;cursor:pointer;transition:background .2s,border-color .2s,transform .1s}
+button:hover:not(:disabled){border-color:var(--champagne)}
+button:active:not(:disabled){transform:translateY(1px)}
+button:disabled{opacity:.4;cursor:not-allowed}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+button.primary{background:var(--gold);border-color:var(--gold);color:var(--dark)}
+button.primary:hover:not(:disabled){background:#DDBD7C;border-color:#DDBD7C}
+button.ghost{background:transparent}
+button.lg{font-size:16px;padding:16px 26px;min-height:54px;border-radius:12px}
+button.block{width:100%}
+input,select,textarea{width:100%;font-family:inherit;font-size:16px;color:var(--text);background:var(--charcoal);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:44px}
+textarea{resize:vertical}
+label{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--text);font-weight:500}
+.rowb{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.center{justify-content:center}
+.end{justify-content:flex-end}
+.hidden{display:none!important}
+
+/* Top bar */
+.top{display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:12px 24px;background:#1B2413;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+.brand{display:flex;align-items:center;gap:12px}
+.logo{background:none;padding:0;height:44px;width:auto;display:block}
+.appname{font-family:'Cormorant Garamond',serif;font-size:20px;font-weight:600;white-space:nowrap;color:var(--heading)}
+.tabs{display:flex;gap:4px;margin-left:auto;flex-wrap:wrap}
+.tabs button{background:transparent;border-color:transparent;color:var(--text);min-height:40px}
+.tabs button.on{color:var(--gold);border-color:var(--gold);background:transparent}
+.user{display:flex;gap:12px;align-items:center}
+.pill{font-size:12px;padding:4px 10px;border-radius:999px;background:var(--olive);color:var(--text)}
+.pill.saved{color:var(--lsage)}.pill.saving{color:var(--champagne)}.pill.offline{color:var(--gold)}.pill.error{background:#5a2f25;color:var(--clay)}
+
+main{max-width:920px;margin:0 auto;padding:28px 24px 80px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px;margin-bottom:16px}
+.panel summary{cursor:pointer;font-family:Montserrat;font-weight:600;font-size:14px;color:var(--text)}
+.notice{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;background:var(--olive);border-radius:12px;padding:12px 16px;margin-bottom:20px;font-size:15px}
+.info{font-size:15px;color:var(--text);border-left:2px solid var(--antique);padding:4px 0 4px 12px;margin:0 0 20px}
+.err{color:var(--clay);min-height:1.2em;margin:0}
+
+/* Login */
+.loginwrap{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}
+.logincard{width:min(420px,100%);text-align:center}
+.logincard .logo{height:86px;margin:0 auto 14px}
+.logincard .seg{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:18px 0 14px}
+.logincard form{display:flex;flex-direction:column;gap:14px;text-align:left}
+.logincard details{text-align:left;margin-top:16px}
+.logincard{background:#1B2413}
+
+/* Practice */
+.hero{padding:36px 0 12px}
+.deckpick{width:100%;display:flex;justify-content:space-between;align-items:center;gap:12px;text-align:left;margin-bottom:10px;padding:16px 18px;border-radius:14px}
+.deckpick.off{background:transparent;border:1px solid var(--line);color:var(--text);opacity:.65;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:16px 18px;border-radius:14px;margin-bottom:10px}
+.inline-field{flex-direction:row;align-items:center;gap:12px;margin:18px 0 6px;max-width:360px}
+.inline-field input{width:100px}
+.list{display:flex;flex-direction:column}
+.list .row-item{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;text-align:left;background:transparent;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:14px 4px}
+.list .row-item:hover{background:var(--panel)}
+.list .row-item .meta{font-size:14px;color:var(--text);text-align:right;white-space:nowrap}
+
+/* Badges */
+.badge{display:inline-block;font-size:12px;font-weight:600;padding:4px 10px;border-radius:999px;border:1px solid var(--line);color:var(--text);white-space:nowrap}
+.badge.l1{border-color:var(--antique);color:var(--antique)}
+.badge.l2{border-color:var(--sage);color:var(--sage)}
+.badge.l3{border-color:var(--lsage);color:var(--lsage);background:rgba(183,195,161,.12)}
+.badge.ok{border-color:var(--lsage);color:var(--lsage)}
+
+/* Decks */
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:14px}
+.tile{display:flex;flex-direction:column;align-items:flex-start;gap:6px;text-align:left;min-height:110px;padding:18px;background:var(--panel);border-radius:16px}
+.tile-name{font-family:'Cormorant Garamond',serif;font-size:22px;font-weight:600;line-height:1.2;color:var(--heading)}
+.tile.add{background:transparent;border-style:dashed;color:var(--sub);justify-content:center;align-items:center;text-align:center}
+.cardrow{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:16px 4px;border-bottom:1px solid var(--line)}
+.cardtext{min-width:0}
+.front-sm{font-family:'Cormorant Garamond',serif;font-size:21px;font-weight:600;line-height:1.25;color:var(--sub)}
+.icons{display:flex;gap:6px;flex-shrink:0}
+.icon{width:44px;height:44px;padding:0;display:inline-flex;align-items:center;justify-content:center;background:transparent;border:1px solid var(--line);color:var(--text)}
+.icon:hover:not(:disabled){color:var(--gold);border-color:var(--gold)}
+.icon.danger:hover:not(:disabled){color:var(--clay);border-color:var(--clay)}
+
+/* Modal */
+#modal{position:fixed;inset:0;background:rgba(14,19,11,.72);display:flex;align-items:center;justify-content:center;padding:20px;z-index:30;overflow:auto}
+.sheet{width:min(640px,100%);background:var(--forest);border:1px solid var(--line);border-radius:20px;padding:26px;box-shadow:0 24px 60px rgba(0,0,0,.35)}
+.modal-form{display:flex;flex-direction:column;gap:14px}
+.hint{font-size:13px;color:var(--text);opacity:.75;font-weight:400}
+.preview{background:var(--dark);border:1px solid var(--line);border-radius:14px;padding:16px;margin-top:4px}
+.pv-front{font-family:'Cormorant Garamond',serif;font-size:24px;font-weight:600;margin:4px 0 12px;color:var(--sub)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin:14px 0}
+.stat{background:var(--dark);border-radius:12px;padding:12px}
+.stat .v{font-family:'Cormorant Garamond',serif;font-size:26px;font-weight:600;color:var(--sub)}
+.stat .k{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--text);font-family:Montserrat}
+.attempt{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:15px;padding:8px 0;border-bottom:1px solid var(--line)}
+
+/* Words / boxes */
+.words{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:18px 0}
+.word{font-family:Montserrat,sans-serif;font-size:15px;font-weight:500;padding:9px 14px;border-radius:10px;border:1px solid var(--line);background:var(--olive);color:var(--text);min-height:44px;display:inline-flex;gap:8px;align-items:center}
+.word.r{background:var(--sage);border-color:var(--sage);color:var(--charcoal);font-weight:600}
+.word.m{background:transparent;border:1px dashed var(--antique);color:var(--text)}
+.word .mark{font-size:13px}
+
+/* Runner */
+#run{position:fixed;inset:0;background:var(--dark) var(--bgimg) center / cover fixed no-repeat;z-index:20;overflow:auto}
+.stage{min-height:100%;display:flex;align-items:center;justify-content:center;padding:24px}
+.runCard{width:min(680px,100%);background:var(--panel);border:1px solid var(--line);border-radius:22px;padding:28px;text-align:center}
+.runCard .rowb{margin-bottom:18px}
+.prompt{font-size:clamp(26px,4.4vw,38px);line-height:1.2;margin:10px 0}
+.cue{font-family:Montserrat,sans-serif;font-size:14px;letter-spacing:.06em;color:var(--sub);margin:14px 0 6px}
+.count{font-family:'Cormorant Garamond',serif;font-size:96px;font-weight:600;color:var(--gold);line-height:1;margin:10px 0 20px}
+.clock{font-family:'Cormorant Garamond',serif;font-size:clamp(64px,14vw,104px);font-weight:600;font-variant-numeric:tabular-nums;line-height:1;margin:16px 0;color:var(--sub)}
+.clock.over{color:var(--clay)}
+.goalrow{display:flex;gap:10px;justify-content:center;align-items:center;flex-wrap:wrap;margin-top:12px}
+.goalrow input{max-width:140px}
+.big-score{font-size:42px;margin:6px 0}
+.summary-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:18px 0;text-align:left}
+@media(max-width:640px){.summary-grid{grid-template-columns:1fr}.top{padding:12px 16px}main{padding:20px 16px 60px}}
+.big{font-family:'Cormorant Garamond',serif;font-size:36px;font-weight:600;color:var(--sub)}
+.block-btn{margin-top:14px}
+
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--champagne);color:var(--dark);padding:12px 18px;border-radius:12px;opacity:0;transition:opacity .3s;pointer-events:none;z-index:50;max-width:90vw;font-weight:500;font-family:Montserrat,sans-serif;font-size:14px}
+#toast.show{opacity:1}
+</style>
+</head>
+<body>
+
+<section id="login" class="loginwrap hidden">
+  <div class="panel logincard">
+    <img src="logo.png" alt="The Speaking Mastery Protocol" class="logo">
+    <h1>Vocab Expansion Training</h1>
+    <p class="muted small" style="margin-bottom:6px">Sign in to continue</p>
+    <div class="seg">
+      <button id="tabLearner" type="button">Learner</button>
+      <button id="tabAdmin" type="button">Admin</button>
+    </div>
+    <form id="loginForm">
+      <label>Username<input id="lu" autocomplete="username" required></label>
+      <label>Password<input id="lp" type="password" inputmode="numeric" autocomplete="current-password" required></label>
+      <p id="loginMsg" class="err"></p>
+      <button class="primary lg block" type="submit">Sign in</button>
+    </form>
+    <details>
+      <summary class="muted small">Server connection</summary>
+      <label style="margin-top:8px">Web app URL<input id="apiUrl"></label>
+    </details>
+  </div>
+</section>
+
+<div id="app" class="hidden">
+  <header class="top">
+    <div class="brand">
+      <img src="logo.png" alt="The Speaking Mastery Protocol" class="logo">
+      <span class="appname">Vocab Expansion Training</span>
+    </div>
+    <nav id="nav" class="tabs"></nav>
+    <div class="user">
+      <span id="pill" class="pill">Ready</span>
+      <span id="who" class="muted small"></span>
+      <button id="logoutBtn" class="ghost">Sign out</button>
+    </div>
+  </header>
+  <main id="main"></main>
+</div>
+
+<div id="run" class="hidden"></div>
+<div id="modal" class="hidden"><div class="sheet" id="sheet"></div></div>
+<div id="toast"></div>
+
+<script>
+/* Paste your Apps Script Web app URL here so learners don't have to type it. */
+const DEFAULT_API = '';
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmtT = s => Number(s || 0).toFixed(1) + 's';
+const clampInt = (v, a, b, d) => { const n = parseInt(v, 10); return isNaN(n) ? d : Math.min(b, Math.max(a, n)); };
+const uid = () => Math.random().toString(36).slice(2) + Date.now().toString(36);
+const pad = n => String(n).padStart(2, '0');
+const todayLocal = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+const isT = v => v === true || String(v).toUpperCase() === 'TRUE';
+/* One answer box per line. Must match parseWords in Code.gs. */
+const parseWordsClient = text => String(text || '').split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+const byName = (a, b) => String(a.Name).localeCompare(String(b.Name), undefined, {sensitivity: 'base'});
+const STAGE_TXT = {stage1: 'Stage 1', stage2: 'Stage 2', mastered: 'Mastered', empty: 'No cards'};
+const LEVEL_NAME = {1: 'Build', 2: 'Speed', 3: 'Maintenance'};
+const LS = {api: 'vet.api', token: 'vet.token', role: 'vet.role', name: 'vet.name', queue: 'vet.queue'};
+const ICON_PATHS = {
+  edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
+  trash: '<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/>',
+  chart: '<path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/>'
+};
+const svg = k => `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON_PATHS[k]}</svg>`;
+const freshState = () => ({role: '', name: '', data: null, view: 'practice', adminTarget: null, adminList: null, activity: null,
+  run: null, pick: false, topicFor: null, deckFor: null, newTopic: false, newDeck: false, progDeck: null,
+  modal: null, sessCount: 7, loginRole: 'learner'});
+let S = freshState();
+const isAdmin = () => S.role === 'admin';
+
+/* ---------- API ---------- */
+async function api(action, params = {}) {
+  const url = localStorage.getItem(LS.api) || DEFAULT_API;
+  if (!url) throw new Error('Paste the Web app URL on the sign-in page first.');
+  let res;
+  try {
+    res = await fetch(url, {method: 'POST', headers: {'Content-Type': 'text/plain;charset=utf-8'},
+      body: JSON.stringify({action, token: localStorage.getItem(LS.token) || '', ...params})});
+  } catch (e) {
+    const err = new Error('You are offline. Attempts are kept and will sync when you reconnect.');
+    err.offline = true; throw err;
+  }
+  let j;
+  try { j = await res.json(); } catch (e) { throw new Error('Unexpected server response. Check the Web app deployment.'); }
+  if (!j.ok) {
+    const err = new Error(j.error || 'Request failed.');
+    if (/expired/i.test(err.message)) logout(true);
+    throw err;
+  }
+  return j.data;
+}
+
+function pill(kind, text) { const p = $('#pill'); p.className = 'pill ' + kind; p.textContent = text; }
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 3500); }
+
+/* ---------- Offline queue for attempts ---------- */
+const getQueue = () => JSON.parse(localStorage.getItem(LS.queue) || '[]');
+const setQueue = q => localStorage.setItem(LS.queue, JSON.stringify(q));
+function enqueue(p) { setQueue([...getQueue(), p]); }
+function dequeue(id) { setQueue(getQueue().filter(x => x.clientId !== id)); }
+async function flushQueue() {
+  if (!S.role || !(localStorage.getItem(LS.api) || DEFAULT_API) || !getQueue().length) return;
+  for (const p of getQueue()) {
+    try { await api('saveAttempt', p); dequeue(p.clientId); }
+    catch (err) {
+      if (err.offline || /expired/i.test(err.message)) break;
+      dequeue(p.clientId); toast('A queued attempt was rejected: ' + err.message);
+    }
+  }
+  if (!getQueue().length) pill('saved', 'Saved');
+  else pill('offline', 'Offline · ' + getQueue().length + ' queued');
+}
+
+/* ---------- Sign-in ---------- */
+function setTab(role) {
+  S.loginRole = role;
+  $('#tabLearner').className = role === 'learner' ? 'primary' : '';
+  $('#tabAdmin').className = role === 'admin' ? 'primary' : '';
+  $('#lu').placeholder = role === 'admin' ? 'Admin username' : 'Username';
+  $('#lp').placeholder = role === 'admin' ? 'Admin password' : '5-digit password';
+}
+
+$('#loginForm').onsubmit = async e => {
+  e.preventDefault();
+  const msg = $('#loginMsg'); msg.textContent = '';
+  const url = $('#apiUrl').value.trim(); if (url) localStorage.setItem(LS.api, url);
+  const username = $('#lu').value.trim(), password = $('#lp').value;
+  if (S.loginRole === 'learner' && !/^\d{5}$/.test(password)) { msg.textContent = 'Password must be exactly 5 digits.'; return; }
+  pill('saving', 'Signing in…');
+  try {
+    const r = await api('login', {role: S.loginRole, username, password});
+    localStorage.setItem(LS.token, r.token);
+    localStorage.setItem(LS.role, r.role);
+    localStorage.setItem(LS.name, r.displayName || r.username);
+    $('#lp').value = '';
+    await enter();
+  } catch (err) { msg.textContent = err.message; pill('error', 'Error'); }
+};
+
+async function enter() {
+  S.role = localStorage.getItem(LS.role); S.name = localStorage.getItem(LS.name) || '';
+  $('#login').classList.add('hidden'); $('#app').classList.remove('hidden');
+  $('#who').textContent = S.name + (isAdmin() ? ' · admin' : '');
+  const tabs = isAdmin()
+    ? [['admin', 'Learners'], ['decks', 'Decks'], ['history', 'History'], ['progress', 'Progress']]
+    : [['practice', 'Practice'], ['decks', 'Decks'], ['history', 'History'], ['progress', 'Progress']];
+  $('#nav').innerHTML = tabs.map(([v, l]) => `<button data-view="${v}">${l}</button>`).join('');
+  S.view = isAdmin() ? 'admin' : 'practice';
+  try {
+    if (isAdmin()) await refreshAdmin(); else await load();
+    pill('saved', 'Saved');
+  } catch (err) { toast(err.message); pill(err.offline ? 'offline' : 'error', err.offline ? 'Offline' : 'Error'); }
+  show(S.view);
+  flushQueue();
+}
+
+async function logout(silent) {
+  if (!silent) { try { await api('logout'); } catch (e) {} }
+  if (S.run) closeRun();
+  ['token', 'role', 'name'].forEach(k => localStorage.removeItem(LS[k]));
+  S = freshState();
+  $('#app').classList.add('hidden'); $('#login').classList.remove('hidden');
+  $('#loginMsg').textContent = silent ? 'Your session has expired. Please sign in again.' : '';
+  setTab('learner');
+}
+
+/* ---------- Data loading and writes ---------- */
+async function load() {
+  const params = {localDate: todayLocal()};
+  if (isAdmin() && S.adminTarget) params.userId = S.adminTarget.id;
+  S.data = await api('getData', params);
+}
+async function refreshAdmin() { S.adminList = await api('adminListLearners'); S.activity = await api('adminActivity'); }
+async function reload() { if (isAdmin() && !S.adminTarget) await refreshAdmin(); else await load(); }
+
+async function write(action, params, msg) {
+  pill('saving', 'Saving…');
+  try {
+    await api(action, params);
+    pill('saved', 'Saved');
+    if (msg) toast(msg);
+    await reload(); renderView();
+    return true;
+  } catch (err) {
+    pill(err.offline ? 'offline' : 'error', err.offline ? 'Offline' : 'Error');
+    toast(err.message);
+    return false;
+  }
+}
+
+/* ---------- Helpers for topics and decks ---------- */
+const topicList = () => S.data.topics.filter(t => t.Type !== 'sub-topic').sort(byName);
+const topicName = id => { const t = S.data && S.data.topics.find(x => x.TopicID === id && x.Type !== 'sub-topic'); return t ? t.Name : 'Unfiled'; };
+const levelBadge = l => `<span class="badge l${l}">Level ${l} · ${LEVEL_NAME[l]}</span>`;
+function cardIcons(c) {
+  const btn = (act, label, icon, cls = '') => `<button class="icon ${cls}" data-act="${act}" data-id="${c.CardID}" title="${label}" aria-label="${label}">${svg(icon)}</button>`;
+  if (isAdmin()) return btn('cardProgress', 'View progress', 'chart');
+  return btn('editCard', 'Edit card', 'edit') + btn('delCard', 'Delete card', 'trash', 'danger') + btn('cardProgress', 'View progress', 'chart');
+}
+function cardRow(c) {
+  const extra = +c.Level === 1 ? `${c.Streak || 0} of 2 successes` : `goal ${+c.GoalSeconds > 0 ? c.GoalSeconds + 's' : 'not set'}`;
+  return `<article class="cardrow">
+    <div class="cardtext"><div class="front-sm">${esc(c.Front)}</div>
+      <div class="muted small" style="margin-top:4px">${levelBadge(c.Level)} <span style="margin-left:6px">${c.WordCount} words · ${extra}</span></div></div>
+    <div class="icons">${cardIcons(c)}</div>
+  </article>`;
+}
+const listDecks = decks => decks.length
+  ? `<div class="list">${decks.map(x => `<button class="row-item" data-deck="${x.DeckID}">
+      <span><strong>${esc(x.Name)}</strong><span class="muted small block">${esc(topicName(x.TopicID))}</span></span>
+      <span class="meta">${x.count} cards · ${STAGE_TXT[x.stage]}${x.open ? ' · Open' : ''}</span></button>`).join('')}</div>`
+  : '<p class="muted">No decks yet.</p>';
+
+/* ---------- Navigation and rendering ---------- */
+function show(v) {
+  S.view = v;
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.view === v));
+  renderView();
+}
+
+function renderView() {
+  const v = S.view, main = $('#main');
+  if (v !== 'admin' && !S.data) { main.innerHTML = `<p class="muted">${isAdmin() ? 'Pick a learner in the Learners tab.' : 'Loading…'}</p>`; return; }
+  const banner = isAdmin() && S.adminTarget && v !== 'admin'
+    ? `<div class="notice"><span>Read-only view of <strong>${esc(S.adminTarget.name)}</strong></span><button class="ghost" data-act="backAdmin">Back to learners</button></div>` : '';
+  const views = {practice: viewPractice, decks: viewDecks, history: viewHistory, progress: viewProgress, admin: viewAdmin};
+  main.innerHTML = banner + views[v]();
+}
+
+/* Practice: one button, then pick a deck */
+const SLOT_RULES = `<ul class="small" style="padding-left:18px;margin:12px 0 0">
+  <li>Two decks can be open at a time.</li>
+  <li>Two decks at Stage 1 can't be open together.</li>
+  <li>A second deck opens once the open deck has every card at Level 2 or higher.</li>
+  <li>A third deck needs one deck Mastered (every card Level 3) and the other at Stage 2.</li>
+  <li>Mastered decks leave the open slots but stay available for Level 3 practice.</li>
+  <li>One practice session per deck per day.</li>
+</ul>`;
+
+function viewPractice() {
+  const used = S.data.attemptedToday || {};
+  const canStart = x => (x.open || x.stage === 'mastered') && !used[x.DeckID] && x.count > 0;
+  if (!S.pick) {
+    return `<div class="hero">
+        <p class="eyebrow">Today</p>
+        <h1>Practice</h1>
+        <p class="lead">Say each answer out loud, then mark the words you recalled.</p>
+        <div style="margin-top:24px"><button class="primary lg" data-act="showPick">Start Practice session</button></div>
+      </div>
+      <details class="panel" style="margin-top:28px"><summary>How deck slots work</summary>${SLOT_RULES}</details>`;
+  }
+  const list = S.data.decks.slice().sort(byName).map(x => {
+    const why = used[x.DeckID] ? 'Already practised today' : x.count === 0 ? 'No cards yet' : (x.reason || '');
+    return canStart(x)
+      ? `<button class="deckpick" data-start="${x.DeckID}"><span><strong>${esc(x.Name)}</strong><span class="muted small block">${esc(topicName(x.TopicID))} · ${x.count} cards</span></span><span class="badge ok">${STAGE_TXT[x.stage]}</span></button>`
+      : `<div class="deckpick off"><span><strong>${esc(x.Name)}</strong><span class="small block">${esc(why)}</span></span><span class="badge">${STAGE_TXT[x.stage]}</span></div>`;
+  }).join('');
+  return `<div class="rowb">
+      <div><p class="eyebrow">Choose a deck</p><h2>Practice session</h2></div>
+      <button class="ghost" data-act="hidePick">Back</button>
+    </div>
+    <label class="inline-field">Cards per session<input id="sessCount" type="number" min="1" max="30" value="${S.sessCount}"></label>
+    <p class="muted small" style="margin-bottom:20px">Recommended: 7. Level 3 cards are added on top.</p>
+    ${list || '<p class="muted">No decks yet. Create one in the Decks tab.</p>'}`;
+}
+
+/* Decks: gallery of topics, topic page, deck page, and all-decks list */
+function viewDecks() {
+  if (S.deckFor) return deckPage();
+  if (S.topicFor) return topicPage();
+  const d = S.data, ro = isAdmin(), topics = topicList();
+  const countIn = id => d.decks.filter(x => x.TopicID === id).length;
+  const newTopicForm = !ro && S.newTopic ? `<form class="panel" data-form="topic">
+      <label>Topic name<input name="name" required autofocus></label>
+      <div class="rowb" style="margin-top:12px"><button class="primary" type="submit">Create topic</button>
+      <button type="button" class="ghost" data-act="cancelNewTopic">Cancel</button></div></form>` : '';
+  const tiles = topics.map(t => `<button class="tile" data-topic="${t.TopicID}">
+      <span class="tile-name">${esc(t.Name)}</span>
+      <span class="muted small">${countIn(t.TopicID)} deck${countIn(t.TopicID) === 1 ? '' : 's'}</span></button>`).join('');
+  const addTile = ro ? '' : `<button class="tile add" data-act="newTopic"><span>+ New topic</span></button>`;
+  return `<h1>Decks</h1>
+    <p class="muted small" style="margin-bottom:20px">Pick a topic to see its decks.</p>
+    ${newTopicForm}
+    <div class="grid">${tiles}${addTile}</div>
+    ${!topics.length && ro ? '<p class="muted" style="margin-top:14px">No topics yet.</p>' : ''}
+    <h2 class="section">All decks</h2>
+    ${listDecks(d.decks.slice().sort(byName))}`;
+}
+
+function topicPage() {
+  const t = topicList().find(x => x.TopicID === S.topicFor);
+  if (!t) { S.topicFor = null; return viewDecks(); }
+  const ro = isAdmin(), decks = S.data.decks.filter(x => x.TopicID === t.TopicID).sort(byName);
+  const newDeckForm = !ro && S.newDeck ? `<form class="panel" data-form="deck">
+      <input type="hidden" name="topicId" value="${t.TopicID}">
+      <label>Deck name<input name="name" required autofocus></label>
+      <div class="rowb" style="margin-top:12px"><button class="primary" type="submit">Create deck</button>
+      <button type="button" class="ghost" data-act="cancelNewDeck">Cancel</button></div></form>` : '';
+  return `<div class="rowb" style="margin-bottom:18px"><button class="ghost" data-act="backTopics">← All topics</button>
+      ${ro ? '' : '<button class="primary" data-act="newDeck">New deck</button>'}</div>
+    <h1>${esc(t.Name)}</h1>
+    <p class="muted small" style="margin-bottom:20px">${decks.length} deck${decks.length === 1 ? '' : 's'}</p>
+    ${newDeckForm}
+    ${listDecks(decks).replace(/<span class="muted small block">[^<]*<\/span>/g, '')}`;
+}
+
+function deckPage() {
+  const x = S.data.decks.find(k => k.DeckID === S.deckFor);
+  if (!x) { S.deckFor = null; return viewDecks(); }
+  const ro = isAdmin(), cards = S.data.cards.filter(c => c.DeckID === x.DeckID).sort((a, b) => String(a.Front).localeCompare(String(b.Front)));
+  const topic = S.topicFor ? topicList().find(t => t.TopicID === S.topicFor) : null;
+  const backLabel = topic ? `← ${esc(topic.Name)}` : '← All decks';
+  const status = x.open ? 'Open' : (x.reason ? esc(x.reason) : STAGE_TXT[x.stage]);
+  const openBtn = !ro && !x.open && x.canOpen ? `<button class="primary" data-act="openDeck" data-id="${x.DeckID}">Open deck</button>` : '';
+  const addBtn = ro ? '' : `<button data-act="newCard">Add card</button>`;
+  const warn = cards.length > 7 ? `<p class="info">Recommended: 7 cards per session. This deck has ${cards.length}.</p>` : '';
+  return `<div class="rowb" style="margin-bottom:18px"><button class="ghost" data-act="backDeck">${backLabel}</button>
+      <div class="row">${openBtn}${addBtn}</div></div>
+    <h1>${esc(x.Name)}</h1>
+    <p class="muted small" style="margin-bottom:20px">${esc(STAGE_TXT[x.stage])} · ${cards.length} card${cards.length === 1 ? '' : 's'} · ${status}</p>
+    ${warn}
+    ${cards.length ? cards.map(cardRow).join('') : '<p class="muted">No cards yet. Add your first card.</p>'}`;
+}
+
+/* History */
+function viewHistory() {
+  const d = S.data;
+  const sessions = [...d.sessions].sort((a, b) => b.StartedAt - a.StartedAt);
+  if (!sessions.length) return '<p class="muted">No sessions yet.</p>';
+  const cardName = id => { const c = d.cards.find(x => x.CardID === id); return c ? c.Front : '(deleted card)'; };
+  return sessions.map(s => {
+    const deck = d.decks.find(x => x.DeckID === s.DeckID);
+    const atts = d.attempts.filter(a => a.SessionID === s.SessionID);
+    const sessionSecs = atts.reduce((t, a) => t + Number(a.TimeSeconds || 0), 0);
+    const date = new Date(Number(s.StartedAt)).toLocaleDateString(undefined, {day: 'numeric', month: 'long', year: 'numeric'});
+    const badge = s.Status === 'Partial' ? ' · Partial' : s.Status === 'Active' ? ' · Unfinished' : '';
+    return `<details class="panel"><summary><strong>${esc(deck ? deck.Name : 'Deleted deck')}</strong> <span class="muted small">· ${date} · Day ${s.DayNumber}${badge}</span>
+      <span class="muted small block" style="margin-top:4px">${s.retrieved} out of ${s.total} words retrieved in ${sessionSecs.toFixed(1)} seconds</span></summary>
+      <div style="margin-top:14px">${atts.map(a => `<div class="attempt"><span>${esc(cardName(a.CardID))}</span>
+        <span class="muted small">${a.WordsRetrieved} out of ${a.WordsTotal} words retrieved in ${Number(a.TimeSeconds || 0).toFixed(1)} seconds</span></div>`).join('')}</div>
+    </details>`;
+  }).join('');
+}
+
+/* Progress */
+function viewProgress() {
+  const d = S.data;
+  if (!d.decks.length) return '<p class="muted">No decks yet.</p>';
+  if (!d.decks.some(x => x.DeckID === S.progDeck)) S.progDeck = d.decks[0].DeckID;
+  const deck = d.decks.find(x => x.DeckID === S.progDeck);
+  const cards = d.cards.filter(c => c.DeckID === deck.DeckID).sort((a, b) => String(a.Front).localeCompare(String(b.Front)));
+  const n = cards.length || 1;
+  const lv = [1, 2, 3].map(l => cards.filter(c => +c.Level === l).length);
+  const sess = d.sessions.filter(s => s.DeckID === deck.DeckID).sort((a, b) => a.StartedAt - b.StartedAt);
+  const chart = sess.slice(-15).map(s => {
+    const pct = s.total ? Math.round(s.retrieved / s.total * 100) : 0;
+    return `<div title="${new Date(Number(s.StartedAt)).toLocaleDateString()}: ${s.retrieved}/${s.total}" style="flex:1;background:var(--sage);border-radius:6px 6px 2px 2px;min-height:4px;height:${Math.max(4, pct)}%"></div>`;
+  }).join('');
+  const rows = cards.map(c => {
+    const at = d.attempts.filter(a => a.CardID === c.CardID);
+    const ok = at.filter(a => isT(a.Success)).length;
+    const rate = at.length ? Math.round(ok / at.length * 100) + '%' : '—';
+    const best = c.BestSeconds !== '' && c.BestSeconds != null ? fmtT(c.BestSeconds) : '—';
+    return `<tr><td>${esc(c.Front)}</td><td>L${c.Level}</td><td>${+c.GoalSeconds > 0 ? c.GoalSeconds + 's' : '—'}</td><td>${best}</td><td>${at.length}</td><td>${rate}</td><td><div class="icons">${cardIcons(c)}</div></td></tr>`;
+  }).join('');
+  const select = `<select data-sel="progDeck" style="max-width:320px">${d.decks.slice().sort(byName).map(x => `<option value="${x.DeckID}" ${x.DeckID === deck.DeckID ? 'selected' : ''}>${esc(x.Name)}</option>`).join('')}</select>`;
+  return `<div class="rowb" style="margin-bottom:18px"><h1>Progress</h1>${select}</div>
+    <div class="panel">
+      <p class="eyebrow">${cards.length} cards</p>
+      <p style="font-size:18px">Level 1: ${lv[0]} · Level 2: ${lv[1]} · Level 3: ${lv[2]}</p>
+      <div style="height:8px;background:var(--dark);border-radius:6px;overflow:hidden;margin:12px 0 18px"><span style="display:block;height:100%;width:${lv[2] / n * 100}%;background:var(--gold)"></span></div>
+      <p class="eyebrow">Words retrieved per session (last 15)</p>
+      <div style="display:flex;align-items:flex-end;gap:6px;height:110px">${chart || '<span class="muted small">No sessions yet.</span>'}</div>
+    </div>
+    <h2 class="section">Card progress</h2>
+    <div class="panel" style="padding:8px 16px;overflow-x:auto">
+      <table style="width:100%;border-collapse:collapse;font-size:15px">
+        <tr style="text-align:left;color:var(--sub);font-family:Montserrat;font-size:12px;letter-spacing:.06em;text-transform:uppercase">
+          <th style="padding:10px 6px">Card</th><th>Level</th><th>Goal</th><th>Best</th><th>Attempts</th><th>Success</th><th></th></tr>
+        ${rows || '<tr><td colspan="7" class="muted">No cards.</td></tr>'}
+      </table>
+    </div>`;
+}
+
+/* Admin */
+function viewAdmin() {
+  if (!S.adminList) return '<p class="muted">Loading learners…</p>';
+  const rows = S.adminList.map(u => `<tr>
+    <td style="padding:12px 6px"><strong>${esc(u.Username)}</strong><div class="muted small">${esc(u.DisplayName)}</div></td>
+    <td>${u.Active ? 'Yes' : 'No'}</td>
+    <td class="small">${u.LastLogin ? new Date(Number(u.LastLogin)).toLocaleString() : '—'}</td>
+    <td>${u.Sessions}</td>
+    <td class="small">${u.OpenDecks.map(x => `${esc(x.name)} (${STAGE_TXT[x.stage]})`).join('<br>') || '—'}</td>
+    <td><div class="row">
+      <button data-act="viewLearner" data-id="${u.UserID}" data-name="${esc(u.Username)}">View</button>
+      <button data-act="resetPw" data-id="${u.UserID}" data-name="${esc(u.Username)}">Reset password</button>
+      <button data-act="toggleActive" data-id="${u.UserID}" data-on="${u.Active ? 0 : 1}">${u.Active ? 'Deactivate' : 'Activate'}</button>
+      <button data-act="csv" data-id="${u.UserID}">CSV</button></div></td></tr>`).join('');
+  const act = (S.activity || []).map(a => `<tr><td class="small">${new Date(a.time).toLocaleString()}</td><td class="small">${esc(a.who)}</td><td class="small">${esc(a.action)}</td><td class="small">${esc(a.details)}</td></tr>`).join('');
+  const tableStyle = 'width:100%;border-collapse:collapse;font-size:15px';
+  const thStyle = 'text-align:left;color:var(--sub);font-family:Montserrat;font-size:12px;letter-spacing:.06em;text-transform:uppercase;padding:10px 6px';
+  return `<h1>Learners</h1>
+    <p class="muted small" style="margin-bottom:20px">Create learners, reset passwords, and export data.</p>
+    <div class="panel"><h3 style="margin-bottom:14px">Create learner</h3>
+      <form data-form="createLearner" class="rowb" style="align-items:flex-end">
+        <label style="flex:1;min-width:150px">Username<input name="username" required></label>
+        <label style="flex:1;min-width:150px">Display name<input name="displayName" required></label>
+        <label style="flex:1;min-width:150px">Starting 5-digit password<input name="password" inputmode="numeric" maxlength="5" pattern="\\d{5}" required></label>
+        <button class="primary" type="submit">Create learner</button>
+      </form></div>
+    <div class="rowb" style="margin:28px 0 12px"><h2 class="section" style="margin:0">All learners</h2><button data-act="csvAll">Export all data (CSV)</button></div>
+    <div class="panel" style="padding:8px 16px;overflow-x:auto"><table style="${tableStyle}">
+      <tr style="${thStyle}"><th>Learner</th><th>Active</th><th>Last login</th><th>Sessions</th><th>Open decks</th><th></th></tr>${rows}</table></div>
+    <h2 class="section">Activity log</h2>
+    <div class="panel" style="padding:8px 16px;overflow-x:auto"><table style="${tableStyle}">
+      <tr style="${thStyle}"><th>When</th><th>Who</th><th>Action</th><th>Details</th></tr>${act}</table></div>`;
+}
+
+async function downloadCsv(userId) {
+  try {
+    const r = await api('adminExportCsv', {userId});
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([r.csv], {type: 'text/csv'}));
+    a.download = userId ? 'learner-attempts.csv' : 'all-attempts.csv';
+    a.click();
+  } catch (err) { toast(err.message); }
+}
+
+/* ---------- Card and progress modal ---------- */
+function openModal(m) { S.modal = m; renderModal(); $('#modal').classList.remove('hidden'); }
+function closeModal() { S.modal = null; $('#sheet').innerHTML = ''; $('#modal').classList.add('hidden'); }
+
+function renderModal() {
+  const m = S.modal; if (!m) return;
+  const c = m.id ? S.data.cards.find(x => x.CardID === m.id) : null;
+  $('#sheet').innerHTML = m.type === 'card' ? cardForm(c, m.deckId) : progressModal(c);
+  if (m.type === 'card') updatePreview();
+}
+
+function cardForm(ec, deckId) {
+  return `<form id="cardForm" data-form="card" class="modal-form">
+    <div class="rowb"><h2>${ec ? 'Edit card' : 'New card'}</h2><button type="button" class="ghost" data-act="closeModal" aria-label="Close">✕</button></div>
+    <input type="hidden" name="id" value="${esc(ec ? ec.CardID : '')}">
+    <input type="hidden" name="deckId" value="${esc(deckId)}">
+    <label>Question<input name="front" required value="${esc(ec ? ec.Front : '')}" placeholder="What the learner sees first"></label>
+    <label>Answer boxes: one box per line
+      <textarea name="back" rows="6" required placeholder="Each line is one box. A box can be a word or a phrase.&#10;Expressing&#10;your ideas in a clear&#10;logical order">${esc(ec ? ec.Back : '')}</textarea>
+      <span class="hint" id="wc"></span></label>
+    <label>Note (optional)<input name="note" value="${esc(ec ? ec.Note : '')}"></label>
+    <div class="preview">
+      <p class="eyebrow">Learner preview</p>
+      <div class="pv-front" id="pvFront"></div>
+      <div class="words" id="pvWords" style="justify-content:flex-start;margin:0"></div>
+    </div>
+    <div class="rowb end"><button type="button" class="ghost" data-act="closeModal">Cancel</button>
+      <button class="primary" type="submit">Save card</button></div>
+  </form>`;
+}
+
+function updatePreview() {
+  const f = $('#cardForm'); if (!f) return;
+  const front = f.elements.front.value.trim(), boxes = parseWordsClient(f.elements.back.value);
+  $('#pvFront').textContent = front || 'Your question appears here';
+  $('#pvWords').innerHTML = boxes.length
+    ? boxes.map(w => `<span class="word">${esc(w)}</span>`).join('')
+    : '<span class="muted small">Answer boxes appear here</span>';
+  $('#wc').textContent = boxes.length + ' box' + (boxes.length === 1 ? '' : 'es') + ' (each box is scored separately)';
+}
+
+function progressModal(c) {
+  if (!c) return '<p class="muted">Card not found.</p>';
+  const d = S.data, ro = isAdmin();
+  const at = d.attempts.filter(a => a.CardID === c.CardID).sort((a, b) => Number(b.StartedAt) - Number(a.StartedAt));
+  const ok = at.filter(a => isT(a.Success)).length;
+  const rate = at.length ? Math.round(ok / at.length * 100) + '%' : '—';
+  const best = c.BestSeconds !== '' && c.BestSeconds != null ? fmtT(c.BestSeconds) : '—';
+  const goalForm = !ro && +c.Level >= 2 ? `<form data-form="goal" class="rowb" style="align-items:flex-end;margin-top:8px">
+      <input type="hidden" name="cardId" value="${c.CardID}">
+      <label style="flex:1">Time goal (seconds)<input name="seconds" type="number" min="1" max="600" value="${+c.GoalSeconds || 15}"></label>
+      <button class="primary" type="submit">Save goal</button></form>` : '';
+  return `<div class="rowb"><p class="eyebrow" style="margin:0">Card progress</p><button type="button" class="ghost" data-act="closeModal" aria-label="Close">✕</button></div>
+    <h2 style="margin-top:6px">${esc(c.Front)}</h2>
+    <div class="row">${levelBadge(c.Level)}</div>
+    <div class="stats">
+      <div class="stat"><div class="k">Attempts</div><div class="v">${at.length}</div></div>
+      <div class="stat"><div class="k">Success</div><div class="v">${rate}</div></div>
+      <div class="stat"><div class="k">Best time</div><div class="v">${best}</div></div>
+      <div class="stat"><div class="k">${+c.Level === 1 ? 'Streak' : 'Goal'}</div><div class="v">${+c.Level === 1 ? `${c.Streak || 0}/2` : (+c.GoalSeconds > 0 ? c.GoalSeconds + 's' : '—')}</div></div>
+    </div>
+    ${+c.Level === 1 ? '<p class="muted small">Two successful attempts in a row move this card to Level 2.</p>' : ''}
+    ${goalForm}
+    <h3 style="margin:22px 0 6px">Recent attempts</h3>
+    ${at.slice(0, 10).map(a => `<div class="attempt"><span>${new Date(Number(a.StartedAt)).toLocaleString()}</span>
+      <span class="muted small">${a.Mode} · ${a.WordsRetrieved}/${a.WordsTotal} · ${fmtT(a.TimeSeconds)} · ${isT(a.Success) ? 'Success' : 'Not successful'}</span></div>`).join('')
+      || '<p class="muted small">No attempts yet.</p>'}`;
+}
+
+/* ---------- Practice runner ---------- */
+async function startRun(deckId) {
+  const count = clampInt($('#sessCount')?.value, 1, 30, 7);
+  S.sessCount = count;
+  pill('saving', 'Starting…');
+  try {
+    const r = await api('startSession', {deckId, count, localDate: todayLocal()});
+    pill('saved', 'Saved');
+    S.run = {sessionId: r.sessionId, dayNumber: r.dayNumber, items: r.items, idx: 0, phase: '', results: [],
+      timers: [], clock: null, marks: [], elapsed: 0, startTs: 0, saving: false, partial: false, lastResult: null};
+    S.pick = false;
+    $('#run').classList.remove('hidden');
+    document.body.style.overflow = 'hidden';
+    beginItem();
+  } catch (err) {
+    pill(err.offline ? 'offline' : 'error', err.offline ? 'Offline' : 'Error');
+    toast(err.message);
+    if (/already practised/i.test(err.message)) { try { await reload(); renderView(); } catch (e) {} }
+  }
+}
+
+function closeRun() {
+  clearTimers();
+  S.run = null;
+  $('#run').innerHTML = ''; $('#run').classList.add('hidden');
+  document.body.style.overflow = '';
+}
+
+function later(fn, ms) { const r = S.run; const id = setTimeout(fn, ms); if (r) r.timers.push(id); return id; }
+function clearTimers() {
+  const r = S.run; if (!r) return;
+  r.timers.forEach(clearTimeout); r.timers = [];
+  clearInterval(r.clock); r.clock = null;
+}
+
+function beginItem() {
+  const r = S.run, it = r.items[r.idx];
+  r.marks = it.words.map(() => null); r.elapsed = 0; r.startTs = 0; r.saving = false;
+  setPhase(it.needsGoal ? 'goal' : 'read');
+}
+
+/* The 3-second question countdown hands straight to the answer clock, with no button press in between. */
+function setPhase(p) {
+  const r = S.run; if (!r) return;
+  clearTimers();
+  r.phase = p;
+  const it = r.items[r.idx];
+  if (p === 'answer') { r.startTs = Date.now(); r.clock = setInterval(tickClock, 100); }
+  drawRun();
+  if (p === 'answer') tickClock();
+  if (p === 'read') countdown(3, () => setPhase(it.mode === 'L3' ? 'readback' : 'answer'));
+  if (p === 'readback') countdown(3, () => setPhase('answer'));
+}
+
+function countdown(n, done) {
+  const r = S.run;
+  const step = k => {
+    if (S.run !== r) return;
+    if (k === 0) { done(); return; }
+    const el = $('#cnt'); if (el) el.textContent = k;
+    later(() => step(k - 1), 1000);
+  };
+  step(n);
+}
+
+function tickClock() {
+  const r = S.run, el = $('#clock'); if (!r || !el) return;
+  const it = r.items[r.idx], s = (Date.now() - r.startTs) / 1000;
+  el.textContent = fmtT(s);
+  el.classList.toggle('over', s > it.limit);
+}
+
+function stopAnswer() {
+  const r = S.run; if (!r || r.phase !== 'answer') return;
+  r.elapsed = (Date.now() - r.startTs) / 1000;
+  setPhase('flip');
+}
+
+function drawRun() {
+  const r = S.run; if (!r) return;
+  if (r.phase === 'summary') { $('#run').innerHTML = `<div class="stage"><div class="runCard">${summaryHtml()}</div></div>`; return; }
+  const it = r.items[r.idx];
+  const modeName = it.mode === 'L3' ? 'Maintenance' : it.mode === 'L2' ? 'Speed' : 'Build';
+  const limitTxt = it.mode === 'L1' ? '90-second limit' : `Goal ${it.goal} seconds`;
+  const head = `<div class="rowb"><span class="muted small">Card ${r.idx + 1} of ${r.items.length}</span>
+    <span class="badge l${it.level}">Level ${it.level} · ${modeName}</span><button class="ghost" id="stopSess">Stop</button></div>`;
+  const front = `<h2 class="prompt">${esc(it.front)}</h2>${it.note ? `<p class="muted small">${esc(it.note)}</p>` : ''}`;
+  let body = '';
+  switch (r.phase) {
+    case 'goal':
+      body = `${front}<p class="muted">Set a time goal for this card, in seconds.</p>
+        <div class="goalrow"><input id="goalIn" type="number" min="1" max="600" value="15">
+        <button class="primary" id="goalBtn">Set goal and continue</button></div>`; break;
+    case 'read':
+      body = `${front}<p class="cue">READ THE QUESTION ALOUD</p><div class="count" id="cnt">3</div>`; break;
+    case 'readback':
+      body = `${front}<p class="cue">READ THE ANSWER. IT HIDES IN <span id="cnt">3</span></p>
+        <div class="words">${it.words.map(w => `<span class="word">${esc(w.text)}</span>`).join('')}</div>`; break;
+    case 'answer':
+      body = `${front}<div class="clock" id="clock">0.0s</div>
+        <p class="muted small">${limitTxt}. Say the answer out loud.</p>
+        <button class="primary block lg block-btn" id="stopBtn">I've said it · Space</button>`; break;
+    case 'flip': {
+      const all = r.marks.every(m => m !== null);
+      body = `${front}<p class="cue">CLICK ON ALL THE WORDS YOU'VE SUCCESSFULLY RETRIEVED.</p>
+        <div class="words">${it.words.map((w, i) => {
+          const st = r.marks[i] === true ? 'r' : r.marks[i] === false ? 'm' : '';
+          return `<button class="word ${st}" data-w="${i}" aria-pressed="${st === 'r'}">${esc(w.text)}<span class="mark">${st === 'r' ? '✓' : st === 'm' ? '✕' : ''}</span></button>`;
+        }).join('')}</div>
+        <div class="rowb center" style="margin-bottom:10px"><button id="allBtn">Mark all retrieved</button></div>
+        <p class="muted small">Time ${fmtT(r.elapsed)}${r.elapsed > it.limit ? ' · over the limit' : ''} · Keys 1 and 0 mark the next word</p>
+        <button class="primary block lg block-btn" id="saveBtn" ${all ? '' : 'disabled'}>Save attempt · Enter</button>`; break;
+    }
+    case 'saving':
+      body = `${front}<p class="muted">Saving…</p>`; break;
+    case 'result':
+      body = resultHtml(); break;
+  }
+  $('#run').innerHTML = `<div class="stage"><div class="runCard">${head}${body}</div></div>`;
+}
+
+function resultHtml() {
+  const r = S.run, it = r.items[r.idx], a = r.lastResult, last = r.idx === r.items.length - 1;
+  let note = '';
+  if (a.promoted && a.levelBefore === 1) note = '<p class="badge l2" style="margin:12px 0">Level 1 complete</p><p class="muted small">Next time this card appears, set a time goal for Level 2.</p>';
+  else if (a.promoted && a.levelBefore === 2) note = '<p class="badge l3" style="margin:12px 0">Moved to Level 3</p>';
+  else if (a.dropped) note = '<p class="badge l1" style="margin:12px 0">Moved back to Level 2</p>';
+  else if (a.levelBefore === 1 && a.streak != null) note = `<p class="muted small">Streak: ${a.streak} of 2 successful attempts</p>`;
+  return `<p class="eyebrow">Result</p>
+    <div class="big-score">${a.retrieved} of ${a.total} words</div>
+    <p>${a.success ? 'Successful attempt' : 'Not successful'} · ${fmtT(a.time)}${a.limit ? ` (limit ${a.limit}s)` : ''}</p>
+    ${note}
+    <h3 class="prompt" style="font-size:22px;margin-top:14px">${esc(it.front)}</h3>
+    <div class="words">${it.words.map((w, i) => `<span class="word ${r.marks[i] ? 'r' : 'm'}">${esc(w.text)}</span>`).join('')}</div>
+    <button class="primary block lg block-btn" id="nextBtn">${last ? 'See summary' : 'Next card · Enter'}</button>`;
+}
+
+function summaryHtml() {
+  const r = S.run, res = r.results, n = res.length;
+  const got = res.reduce((s, x) => s + x.retrieved, 0), tot = res.reduce((s, x) => s + x.total, 0);
+  const avg = n ? res.reduce((s, x) => s + x.time, 0) / n : 0;
+  const changes = res.filter(x => x.levelBefore !== x.levelAfter).map(x => `<li>${esc(x.name)}: Level ${x.levelBefore} → ${x.levelAfter}</li>`).join('');
+  return `<p class="eyebrow">${r.partial ? 'Stopped early' : 'Complete'}</p>
+    <h2 style="font-size:36px">${r.partial ? 'Session saved as partial' : 'Session complete'}</h2>
+    <div class="summary-grid">
+      <div class="panel" style="margin:0"><div class="muted small">Cards completed</div><div class="big">${n}/${r.items.length}</div></div>
+      <div class="panel" style="margin:0"><div class="muted small">Words retrieved</div><div class="big">${got}/${tot}</div></div>
+      <div class="panel" style="margin:0"><div class="muted small">Average time</div><div class="big">${fmtT(avg)}</div></div>
+      <div class="panel" style="margin:0"><div class="muted small">Level changes</div>${changes ? `<ul class="small" style="padding-left:18px">${changes}</ul>` : '<div>None</div>'}</div>
+    </div>
+    <button class="primary block lg" id="finishBtn">Save and close</button>`;
+}
+
+function localResult(it, p) {
+  const got = p.retrieved.filter(Boolean).length, total = p.retrieved.length;
+  return {success: got === total && p.timeSeconds <= it.limit, retrieved: got, total, time: p.timeSeconds,
+    limit: it.limit, levelBefore: it.level, levelAfter: it.level, streak: null, promoted: false, dropped: false};
+}
+
+function updateLocalCard(card) {
+  const c = S.data && S.data.cards.find(x => x.CardID === card.CardID);
+  if (c) Object.assign(c, card);
+}
+
+async function submitAttempt() {
+  const r = S.run; if (!r || r.saving) return;
+  const it = r.items[r.idx];
+  const payload = {sessionId: r.sessionId, cardId: it.cardId, startedAt: Date.now() - Math.round(r.elapsed * 1000),
+    timeSeconds: Math.round(r.elapsed * 100) / 100, retrieved: r.marks.map(m => m === true), clientId: uid()};
+  r.saving = true;
+  enqueue(payload);
+  setPhase('saving');
+  let res = null;
+  try {
+    res = await api('saveAttempt', payload);
+    dequeue(payload.clientId);
+    pill('saved', 'Saved');
+  } catch (err) {
+    if (err.offline) pill('offline', 'Offline · queued');
+    else {
+      dequeue(payload.clientId); pill('error', 'Error'); toast(err.message);
+      r.saving = false; setPhase('flip'); return;
+    }
+  }
+  r.saving = false;
+  const a = res && res.attempt ? res.attempt : localResult(it, payload);
+  if (res && res.card) updateLocalCard(res.card);
+  r.results.push({name: it.front, retrieved: a.retrieved, total: a.total, time: a.time, levelBefore: a.levelBefore, levelAfter: a.levelAfter});
+  r.lastResult = a;
+  setPhase('result');
+}
+
+async function setGoalRun() {
+  const r = S.run, it = r.items[r.idx];
+  const sec = clampInt($('#goalIn').value, 1, 600, 15);
+  try {
+    const res = await api('setGoal', {cardId: it.cardId, seconds: sec});
+    updateLocalCard(res.card);
+    it.goal = sec; it.limit = sec; it.needsGoal = false;
+    pill('saved', 'Saved');
+    setPhase('read');
+  } catch (err) { toast(err.message); }
+}
+
+function nextCard() {
+  const r = S.run; r.idx++;
+  if (r.idx >= r.items.length) { clearTimers(); r.phase = 'summary'; drawRun(); }
+  else beginItem();
+}
+
+async function finishRun() {
+  const r = S.run; if (!r) return;
+  try {
+    await api('finishSession', {sessionId: r.sessionId, partial: r.partial});
+    pill('saved', 'Saved');
+  } catch (err) {
+    pill(err.offline ? 'offline' : 'error', err.offline ? 'Offline' : 'Error');
+    toast('Session not closed: ' + err.message);
+  }
+  closeRun();
+  try { await reload(); } catch (err) { toast(err.message); }
+  renderView();
+}
+
+function runClick(e) {
+  const r = S.run, t = e.target.closest('button'); if (!t) return;
+  if (t.id === 'goalBtn') return setGoalRun();
+  if (t.id === 'stopBtn') return stopAnswer();
+  if (t.id === 'allBtn') { r.marks = r.marks.map(() => true); return drawRun(); }
+  if (t.id === 'saveBtn') return submitAttempt();
+  if (t.id === 'nextBtn') return nextCard();
+  if (t.id === 'finishBtn') return finishRun();
+  if (t.id === 'stopSess') {
+    if (confirm('Stop this session? Cards you completed are saved. This still uses today\'s attempt for this deck.')) {
+      r.partial = true; clearTimers(); r.phase = 'summary'; drawRun();
+    }
+    return;
+  }
+  if (t.dataset.w !== undefined) { const i = +t.dataset.w; r.marks[i] = r.marks[i] === true ? false : true; drawRun(); }
+}
+
+/* ---------- Global events ---------- */
+document.addEventListener('click', async e => {
+  if (S.run && e.target.closest('#run')) return runClick(e);
+  if (e.target.id === 'modal') return closeModal();
+  const nav = e.target.closest('[data-view]');
+  if (nav) {
+    if (nav.dataset.view === 'decks') { S.deckFor = null; S.topicFor = null; S.newTopic = false; S.newDeck = false; }
+    if (nav.dataset.view !== 'practice') S.pick = false;
+    return show(nav.dataset.view);
+  }
+  const st = e.target.closest('[data-start]');
+  if (st) return startRun(st.dataset.start);
+  const tp = e.target.closest('[data-topic]');
+  if (tp) { S.topicFor = tp.dataset.topic; S.newDeck = false; return renderView(); }
+  const dk = e.target.closest('[data-deck]');
+  if (dk) { S.deckFor = dk.dataset.deck; S.newCard = false; return renderView(); }
+  const b = e.target.closest('[data-act]'); if (!b) return;
+  switch (b.dataset.act) {
+    case 'showPick': S.pick = true; return renderView();
+    case 'hidePick': S.pick = false; return renderView();
+    case 'newTopic': S.newTopic = true; return renderView();
+    case 'cancelNewTopic': S.newTopic = false; return renderView();
+    case 'backTopics': S.topicFor = null; S.newDeck = false; return renderView();
+    case 'newDeck': S.newDeck = true; return renderView();
+    case 'cancelNewDeck': S.newDeck = false; return renderView();
+    case 'backDeck': S.deckFor = null; return renderView();
+    case 'openDeck': return write('openDeck', {deckId: b.dataset.id}, 'Deck opened');
+    case 'newCard': return openModal({type: 'card', id: null, deckId: S.deckFor});
+    case 'editCard': {
+      const c = S.data.cards.find(x => x.CardID === b.dataset.id);
+      if (c) openModal({type: 'card', id: c.CardID, deckId: c.DeckID});
+      return;
+    }
+    case 'cardProgress': return openModal({type: 'progress', id: b.dataset.id});
+    case 'closeModal': return closeModal();
+    case 'delCard':
+      if (confirm('Delete this card and its words?')) return write('deleteCard', {cardId: b.dataset.id}, 'Card deleted');
+      return;
+    case 'viewLearner':
+      S.adminTarget = {id: b.dataset.id, name: b.dataset.name}; S.progDeck = null; S.deckFor = null; S.topicFor = null;
+      try { await load(); } catch (err) { toast(err.message); }
+      return show('progress');
+    case 'backAdmin':
+      S.adminTarget = null; S.data = null; S.deckFor = null; S.topicFor = null;
+      try { await refreshAdmin(); } catch (err) { toast(err.message); }
+      return show('admin');
+    case 'resetPw': {
+      const pw = prompt(`New 5-digit password for ${b.dataset.name}:`);
+      if (pw === null) return;
+      if (!/^\d{5}$/.test(pw)) return toast('Password must be exactly 5 digits.');
+      return write('adminResetPassword', {userId: b.dataset.id, password: pw}, 'Password reset');
+    }
+    case 'toggleActive': return write('adminSetActive', {userId: b.dataset.id, active: b.dataset.on === '1'}, 'Updated');
+    case 'csv': return downloadCsv(b.dataset.id);
+    case 'csvAll': return downloadCsv('');
+  }
+});
+
+document.addEventListener('submit', async e => {
+  const f = e.target, kind = f.dataset.form;
+  if (!kind) return;
+  e.preventDefault();
+  const v = Object.fromEntries(new FormData(f));
+  if (kind === 'topic') {
+    const ok = await write('saveTopic', {name: v.name}, 'Topic created');
+    if (ok) { S.newTopic = false; renderView(); }
+    return;
+  }
+  if (kind === 'deck') {
+    const ok = await write('saveDeck', {name: v.name, topicId: v.topicId}, 'Deck created');
+    if (ok) { S.newDeck = false; renderView(); }
+    return;
+  }
+  if (kind === 'card') {
+    const ok = await write('saveCard', {id: v.id, deckId: v.deckId, front: v.front, back: v.back, note: v.note}, 'Card saved');
+    if (ok) closeModal();
+    return;
+  }
+  if (kind === 'goal') {
+    const ok = await write('setGoal', {cardId: v.cardId, seconds: v.seconds}, 'Goal saved');
+    if (ok) closeModal();
+    return;
+  }
+  if (kind === 'createLearner') {
+    if (!/^\d{5}$/.test(v.password)) return toast('Password must be exactly 5 digits.');
+    const ok = await write('adminCreateLearner', {username: v.username, displayName: v.displayName, password: v.password}, 'Learner created');
+    if (ok) f.reset();
+  }
+});
+
+document.addEventListener('input', e => {
+  if (e.target.closest && e.target.closest('#cardForm')) updatePreview();
+  if (e.target.id === 'sessCount') S.sessCount = clampInt(e.target.value, 1, 30, 7);
+});
+
+document.addEventListener('change', e => {
+  if (e.target.dataset.sel === 'progDeck') { S.progDeck = e.target.value; renderView(); }
+});
+
+document.addEventListener('keydown', e => {
+  const r = S.run;
+  if (!r || (e.target.matches && e.target.matches('input,textarea,select'))) return;
+  if (e.key === ' ') {
+    e.preventDefault();
+    if (r.phase === 'answer') stopAnswer();
+  } else if (e.key === 'Enter') {
+    e.preventDefault();
+    if (r.phase === 'goal') setGoalRun();
+    else if (r.phase === 'answer') stopAnswer();
+    else if (r.phase === 'flip' && r.marks.every(m => m !== null)) submitAttempt();
+    else if (r.phase === 'result') nextCard();
+  } else if ((e.key === '1' || e.key === '0') && r.phase === 'flip') {
+    const i = r.marks.indexOf(null);
+    if (i >= 0) { r.marks[i] = e.key === '1'; drawRun(); }
+  } else if (e.key === 'Escape' && S.modal) {
+    closeModal();
+  }
+});
+
+/* ---------- Boot ---------- */
+(function boot() {
+  $('#apiUrl').value = localStorage.getItem(LS.api) || DEFAULT_API;
+  $('#logoutBtn').onclick = () => logout(false);
+  $('#tabLearner').onclick = () => setTab('learner');
+  $('#tabAdmin').onclick = () => setTab('admin');
+  setTab('learner');
+  window.addEventListener('online', flushQueue);
+  setInterval(flushQueue, 30000);
+  if (localStorage.getItem(LS.token)) enter();
+  else $('#login').classList.remove('hidden');
+})();
+</script>
+</body>
+</html>
