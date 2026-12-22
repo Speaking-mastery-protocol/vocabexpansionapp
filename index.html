@@ -165,6 +165,13 @@ main{max-width:920px;margin:0 auto;padding:28px 24px 80px}
 @media(max-width:720px){.kanban{grid-template-columns:1fr}}
 .kcol{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px;min-height:140px}
 button.kcard{display:block;width:100%;text-align:left;margin-top:10px;padding:12px;background:var(--dark);border-radius:12px}
+/* History and board additions */
+.attrow{display:block;width:100%;text-align:left;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin-bottom:10px;color:var(--text);font-size:15px}
+.attrow[data-act]{cursor:pointer}
+.attrow[data-act]:hover{border-color:var(--champagne)}
+.whead{font-family:Montserrat,sans-serif;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--lsage);margin:18px 0 8px}
+.kanban4{grid-template-columns:repeat(4,minmax(0,1fr))}
+@media(max-width:720px){.kanban4{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -237,7 +244,9 @@ const ICON_PATHS = {
 const svg = k => `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON_PATHS[k]}</svg>`;
 const freshState = () => ({role: '', name: '', data: null, view: 'practice', adminTarget: null, adminList: null, activity: null,
   run: null, pick: false, topicFor: null, deckFor: null, newTopic: false, newDeck: false, progDeck: null,
-  modal: null, sessCount: 7, loginRole: 'learner'});
+  modal: null, sessCount: 7, loginRole: 'learner',
+  hTab: 'all', hView: 'list', hGroup: 'month', hDay: null, hMonth: null,
+  hDeck: null, hCardDeck: null, hCard: null, progGroup: 'level', progMonth: null});
 let S = freshState();
 const isAdmin = () => S.role === 'admin';
 
@@ -516,80 +525,201 @@ function deckPage() {
 }
 
 /* History */
-function retrievedList(a) {
-  let v = a.Retrieved;
-  if (v === undefined || v === null || v === '') return null;
-  if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = v.split(',').map(s => s.trim()); } }
-  return Array.isArray(v) ? v.map(isT) : null;
-}
-
-function blockChips(card, a) {
-  const got = retrievedList(a);
-  if (!got) return '<p class="muted small" style="margin:6px 0 0">Word results were not saved for this attempt.</p>';
-  const words = parseWordsClient(card ? card.Back : '');
-  const list = words.length ? words : got.map((_, i) => `Box ${i + 1}`);
-  return `<div class="words" style="justify-content:flex-start;margin:8px 0 0">${list.map((w, i) =>
-    `<span class="word ${got[i] ? 'r' : 'm'}">${esc(w)}<span class="mark">${got[i] ? '✓' : '✕'}</span></span>`).join('')}</div>`;
-}
-
 const dayKey = ms => { const t = new Date(Number(ms)); return `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`; };
 const deckName = id => { const x = S.data.decks.find(k => k.DeckID === id); return x ? x.Name : 'Deleted deck'; };
+const cardOf = id => S.data.cards.find(c => c.CardID === id);
+const nowMonth = () => { const n = new Date(); return {y: n.getFullYear(), m: n.getMonth()}; };
+const shiftMonth = (mv, delta) => { const t = new Date(mv.y, mv.m + delta, 1); return {y: t.getFullYear(), m: t.getMonth()}; };
+const ymOf = mv => `${mv.y}-${pad(mv.m + 1)}`;
+const monthTitle = mv => new Date(mv.y, mv.m, 1).toLocaleDateString(undefined, {month: 'long', year: 'numeric'});
+const monthLabel = ym => new Date(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)) - 1, 1).toLocaleDateString(undefined, {month: 'long', year: 'numeric'});
+const fmtDay = ld => { const [y, m, d] = String(ld).split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString(undefined, {weekday: 'short', day: 'numeric', month: 'short', year: 'numeric'}); };
+/* Week 1 = days 1-7, Week 2 = 8-14, Week 3 = 15-21, Week 4 = 22 to end of month */
+const weekOf = ld => Math.min(4, Math.floor((Number(ld.slice(8, 10)) - 1) / 7) + 1);
+const WEEK_RANGE = {1: '1–7', 2: '8–14', 3: '15–21', 4: '22–end'};
 
-function historySession(s) {
-  const d = S.data;
-  const deck = d.decks.find(x => x.DeckID === s.DeckID);
-  const atts = d.attempts.filter(a => a.SessionID === s.SessionID);
-  const sessionSecs = atts.reduce((t, a) => t + Number(a.TimeSeconds || 0), 0);
-  const date = new Date(Number(s.StartedAt)).toLocaleDateString(undefined, {day: 'numeric', month: 'long', year: 'numeric'});
-  const badge = s.Status === 'Partial' ? ' · Partial' : s.Status === 'Active' ? ' · Unfinished' : '';
-  return `<details class="panel"><summary><strong>${esc(deck ? deck.Name : 'Deleted deck')}</strong> <span class="muted small">· ${date} · Day ${s.DayNumber}${badge}</span>
-    <span class="muted small block" style="margin-top:4px">${s.retrieved} out of ${s.total} words retrieved in ${sessionSecs.toFixed(1)} seconds</span></summary>
-    <div style="margin-top:14px">${atts.map(a => {
-      const c = d.cards.find(x => x.CardID === a.CardID);
-      return `<div class="attempt" style="display:block">
-        <div class="rowb"><span>${esc(c ? c.Front : '(deleted card)')}</span>
-        <span class="muted small">${a.WordsRetrieved} out of ${a.WordsTotal} words retrieved in ${Number(a.TimeSeconds || 0).toFixed(1)} seconds</span></div>
-        ${blockChips(c, a)}</div>`;
-    }).join('')}</div></details>`;
+/* Adds date (from the session's LocalDate) and deckId to each attempt */
+function enrich(list) {
+  const sm = Object.fromEntries(S.data.sessions.map(s => [s.SessionID, s]));
+  return list.map(a => { const s = sm[a.SessionID] || {}; return {...a, date: s.LocalDate || dayKey(a.StartedAt), deckId: s.DeckID || ''}; });
+}
+function sortNewest(list) {
+  return list.slice().sort((x, y) => (y.date > x.date ? 1 : y.date < x.date ? -1 : Number(y.StartedAt) - Number(x.StartedAt)));
+}
+/* Answer boxes: the snapshot saved with the attempt, or the card's current words for older attempts */
+function attemptWords(a) {
+  if (Array.isArray(a.words) && a.words.length) return a.words;
+  const c = cardOf(a.CardID);
+  return c ? parseWordsClient(c.Back) : [];
+}
+function chipsHtml(words, flags, opts = {}) {
+  const style = opts.center ? 'justify-content:center;margin:14px 0' : 'justify-content:flex-start;margin:8px 0 0';
+  const note = !flags && opts.note ? '<p class="muted small" style="margin:6px 0 0">Word results were not saved for this attempt.</p>' : '';
+  const chips = words.map((w, i) => {
+    if (!flags) return `<span class="word">${esc(w)}</span>`;
+    const ok = flags[i] === true;
+    return `<span class="word ${ok ? 'r' : 'm'}">${esc(w)}<span class="mark">${ok ? '✓' : '✕'}</span></span>`;
+  }).join('');
+  return `<div class="words" style="${style}">${chips}</div>${note}`;
+}
+function resultLine(a) {
+  const ok = isT(a.Success);
+  return `${a.WordsRetrieved} out of ${a.WordsTotal} words retrieved in ${fmtT(a.TimeSeconds)}${a.timedOut ? ' (time ran out)' : ''} · ${ok ? 'Successful attempt' : 'Not successful'}`;
+}
+function attemptRow(a, opts = {}) {
+  const c = cardOf(a.CardID);
+  const deck = opts.showDeck ? ` <span class="muted small">· ${esc(deckName(a.deckId))}</span>` : '';
+  const body = `<div class="rowb"><span><strong class="front-sm" style="font-size:19px">${esc(c ? c.Front : '(deleted card)')}</strong>${deck}</span>
+      <span class="muted small">${esc(fmtDay(a.date))} · ${esc(a.Mode)}</span></div>
+    ${chipsHtml(attemptWords(a), Array.isArray(a.retrieved) ? a.retrieved : null, {note: true})}
+    <p class="muted small" style="margin:6px 0 0">${resultLine(a)}</p>`;
+  return opts.link ? `<div class="attrow" data-act="cardProgress" data-id="${esc(a.CardID)}">${body}</div>` : `<div class="attrow">${body}</div>`;
 }
 
-function historyCalendar() {
-  const d = S.data, now = new Date();
-  const mv = S.histMonth || {y: now.getFullYear(), m: now.getMonth()};
+/* List grouped by month, optionally split into weeks (S.hGroup = 'month' | 'week') */
+function groupedList(list, opts = {}) {
+  let html = '', curM = '', curW = 0;
+  sortNewest(list).forEach(a => {
+    const m = a.date.slice(0, 7);
+    if (m !== curM) { html += `<h2 class="section">${esc(monthLabel(m))}</h2>`; curM = m; curW = 0; }
+    if (S.hGroup === 'week') {
+      const w = weekOf(a.date);
+      if (w !== curW) { html += `<div class="whead">Week ${w} · days ${WEEK_RANGE[w]}</div>`; curW = w; }
+    }
+    html += attemptRow(a, opts);
+  });
+  return html;
+}
+
+function calendarHtml(list, opts = {}) {
+  const mv = S.hMonth || nowMonth(), ym = ymOf(mv);
   const byDay = {};
-  d.sessions.forEach(s => { const k = dayKey(s.StartedAt); (byDay[k] = byDay[k] || []).push(s); });
+  list.forEach(a => { if (a.date.slice(0, 7) === ym) (byDay[a.date] = byDay[a.date] || []).push(a); });
   const days = new Date(mv.y, mv.m + 1, 0).getDate(), lead = new Date(mv.y, mv.m, 1).getDay();
   const cells = Array(lead).fill('<div></div>');
-  for (let day = 1; day <= days; day++) {
-    const k = `${mv.y}-${pad(mv.m + 1)}-${pad(day)}`, ss = byDay[k] || [];
-    const inner = !ss.length ? '' : ss.length === 1
-      ? `<button class="ghost" data-act="histDay" data-id="${k}">${esc(deckName(ss[0].DeckID))}</button>`
-      : `<button class="ghost" data-act="histDay" data-id="${k}">${ss.length} sessions</button>`;
-    cells.push(`<div class="calday ${ss.length ? 'has' : ''}"><div class="muted small">${day}</div>${inner}</div>`);
+  for (let d = 1; d <= days; d++) {
+    const k = `${ym}-${pad(d)}`, xs = byDay[k] || [];
+    let label = '';
+    if (xs.length === 1) { const c = cardOf(xs[0].CardID); label = esc(c ? c.Front : '(deleted card)'); }
+    else if (xs.length > 1) label = `${xs.length} attempts`;
+    cells.push(`<div class="calday ${xs.length ? 'has' : ''}"><div class="muted small">${d}</div>${xs.length ? `<button class="ghost" data-act="hDay" data-id="${k}">${label}</button>` : ''}</div>`);
   }
-  const title = new Date(mv.y, mv.m, 1).toLocaleDateString(undefined, {month: 'long', year: 'numeric'});
   const heads = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(w => `<div class="calhead">${w}</div>`).join('');
-  let dayList = '';
-  if (S.histDay && byDay[S.histDay]) {
-    const list = byDay[S.histDay].slice().sort((a, b) => Number(b.StartedAt) - Number(a.StartedAt));
-    const dd = new Date(Number(list[0].StartedAt)).toLocaleDateString(undefined, {weekday: 'long', day: 'numeric', month: 'long'});
-    dayList = `<h2 class="section">${esc(dd)}</h2>` + list.map(historySession).join('');
-  }
-  return `<div class="rowb" style="margin-bottom:14px"><button class="ghost" data-act="histMonth" data-id="-1">←</button>
-      <h2 style="font-size:26px">${title}</h2><button class="ghost" data-act="histMonth" data-id="1">→</button></div>
-    <div class="calgrid">${heads}${cells.join('')}</div>${dayList}`;
+  const dayPart = S.hDay && byDay[S.hDay]
+    ? `<h2 class="section">${esc(fmtDay(S.hDay))}</h2>` + sortNewest(byDay[S.hDay]).map(a => attemptRow(a, opts)).join('')
+    : '';
+  return `<div class="rowb" style="margin-bottom:14px"><button class="ghost" data-act="hMonth" data-id="-1">←</button>
+      <h2 style="font-size:26px">${monthTitle(mv)}</h2><button class="ghost" data-act="hMonth" data-id="1">→</button></div>
+    <div class="calgrid">${heads}${cells.join('')}</div>${dayPart}`;
+}
+
+function btnRow(items, current, act) {
+  return `<div class="row" style="margin-bottom:16px">${items.map(([k, l]) => `<button class="${current === k ? 'primary' : ''}" data-act="${act}" data-id="${k}">${l}</button>`).join('')}</div>`;
+}
+function groupBar() {
+  return `<div class="row" style="margin-bottom:18px"><span class="muted small">Group by</span>${[['month', 'Month'], ['week', 'Month + weeks']]
+    .map(([k, l]) => `<button class="${S.hGroup === k ? 'primary' : ''}" data-act="hGroup" data-id="${k}">${l}</button>`).join('')}</div>`;
+}
+function backRow(act, label, title) {
+  return `<div class="rowb" style="margin-bottom:14px"><button class="ghost" data-act="${act}">← ${esc(label)}</button></div>
+    <h2 style="font-size:32px;margin-bottom:14px">${esc(title)}</h2>`;
+}
+function listOrCal(list, opts = {}) {
+  const view = S.hView === 'calendar' ? 'calendar' : 'list';
+  const bar = btnRow([['list', 'List'], ['calendar', 'Calendar']], view, 'hView');
+  if (view === 'calendar') return bar + calendarHtml(list, opts);
+  return bar + groupBar() + (list.length ? groupedList(list, opts) : '<p class="muted">No attempts here yet.</p>');
+}
+
+/* Galleries */
+function deckGallery(action) {
+  const decks = S.data.decks.slice().sort(byName);
+  if (!decks.length) return '<p class="muted">No decks yet.</p>';
+  return `<div class="grid">${decks.map(x => `<button class="tile" data-act="${action}" data-id="${x.DeckID}">
+    <span class="tile-name">${esc(x.Name)}</span><span class="muted small">${esc(topicName(x.TopicID))} · ${x.count} cards</span></button>`).join('')}</div>`;
+}
+function cardGallery(deckId, action) {
+  const cards = S.data.cards.filter(c => c.DeckID === deckId).sort((a, b) => String(a.Front).localeCompare(String(b.Front)));
+  if (!cards.length) return '<p class="muted">No cards in this deck.</p>';
+  return `<div class="grid">${cards.map(c => `<button class="tile" data-act="${action}" data-id="${c.CardID}">
+    <span class="tile-name">${esc(c.Front)}</span>${levelBadge(c.Level)}</button>`).join('')}</div>`;
+}
+function allCardsGallery() {
+  const out = S.data.decks.slice().sort(byName).map(d => {
+    const cs = S.data.cards.filter(c => c.DeckID === d.DeckID).sort((a, b) => String(a.Front).localeCompare(String(b.Front)));
+    if (!cs.length) return '';
+    return `<h2 class="section">${esc(d.Name)}</h2><div class="grid">${cs.map(c => `<button class="tile" data-act="cardProgress" data-id="${c.CardID}">
+      <span class="tile-name">${esc(c.Front)}</span>${levelBadge(c.Level)}</button>`).join('')}</div>`;
+  }).join('');
+  return out || '<p class="muted">No cards yet.</p>';
+}
+
+/* Tabs: All cards | Decks | Cards */
+function histAll() {
+  const gallery = S.hView === 'gallery';
+  const bar = btnRow([['list', 'List'], ['gallery', 'Gallery']], gallery ? 'gallery' : 'list', 'hView');
+  if (gallery) return bar + allCardsGallery();
+  const list = enrich(S.data.attempts);
+  return bar + groupBar() + (list.length ? groupedList(list, {showDeck: true, link: true}) : '<p class="muted">No attempts yet.</p>');
+}
+function histDeck() {
+  if (!S.hDeck) return deckGallery('hDeckPick');
+  const d = S.data.decks.find(x => x.DeckID === S.hDeck);
+  if (!d) { S.hDeck = null; return histDeck(); }
+  const list = enrich(S.data.attempts).filter(a => a.deckId === d.DeckID);
+  return backRow('hDeckBack', 'All decks', d.Name) + listOrCal(list, {link: true});
+}
+function histCard() {
+  if (!S.hCardDeck) return deckGallery('hCardDeckPick');
+  const d = S.data.decks.find(x => x.DeckID === S.hCardDeck);
+  if (!d) { S.hCardDeck = null; S.hCard = null; return histCard(); }
+  if (!S.hCard) return backRow('hCardDeckBack', 'All decks', d.Name) + cardGallery(d.DeckID, 'hCardPick');
+  const c = cardOf(S.hCard);
+  if (!c) { S.hCard = null; return histCard(); }
+  const list = enrich(S.data.attempts).filter(a => a.CardID === c.CardID);
+  return backRow('hCardBack', d.Name, c.Front) + listOrCal(list, {link: false});
 }
 
 function viewHistory() {
-  const d = S.data, mode = S.histView || 'list';
-  const bar = `<div class="row" style="margin-bottom:18px"><button class="${mode === 'list' ? 'primary' : ''}" data-act="histView" data-id="list">List</button>
-    <button class="${mode === 'calendar' ? 'primary' : ''}" data-act="histView" data-id="calendar">Calendar</button></div>`;
-  if (!d.sessions.length) return bar + '<p class="muted">No sessions yet.</p>';
-  if (mode === 'calendar') return bar + historyCalendar();
-  return bar + [...d.sessions].sort((a, b) => Number(b.StartedAt) - Number(a.StartedAt)).map(historySession).join('');
+  const tabs = btnRow([['all', 'All cards'], ['deck', 'Decks'], ['card', 'Cards']], S.hTab, 'hTab');
+  const body = S.hTab === 'deck' ? histDeck() : S.hTab === 'card' ? histCard() : histAll();
+  return tabs + body;
+}
+  
+/* Progress */
+function levelBoard(cards) {
+  const kcard = c => `<button class="kcard" data-act="cardProgress" data-id="${c.CardID}">
+    <span class="front-sm" style="font-size:18px;display:block">${esc(c.Front)}</span>
+    <span class="muted small block" style="margin-top:4px">${+c.Level === 1 ? `${c.Streak || 0} of 2 successes` : (+c.GoalSeconds > 0 ? `goal ${c.GoalSeconds}s` : 'goal not set')}</span></button>`;
+  const col = l => {
+    const xs = cards.filter(c => +c.Level === l);
+    return `<div class="kcol"><div class="rowb" style="margin-bottom:4px">${levelBadge(l)}<span class="muted small">${xs.length}</span></div>
+      ${xs.map(kcard).join('') || '<p class="muted small" style="margin-top:10px">No cards</p>'}</div>`;
+  };
+  return `<div class="kanban">${[1, 2, 3].map(col).join('')}</div>`;
 }
 
-/* Progress */
+function weekBoard(deck, cards) {
+  const mv = S.progMonth || nowMonth(), ym = ymOf(mv);
+  const att = enrich(S.data.attempts).filter(a => a.deckId === deck.DeckID && a.date.slice(0, 7) === ym);
+  const nav = `<div class="rowb" style="margin-bottom:14px"><button class="ghost" data-act="progMonth" data-id="-1">←</button>
+    <h2 style="font-size:26px">${monthTitle(mv)}</h2><button class="ghost" data-act="progMonth" data-id="1">→</button></div>`;
+  const cols = [1, 2, 3, 4].map(w => {
+    const xs = att.filter(a => weekOf(a.date) === w);
+    const ids = [...new Set(xs.map(a => a.CardID))];
+    const items = ids.map(id => {
+      const c = cardOf(id); if (!c) return '';
+      const mine = xs.filter(a => a.CardID === id), ok = mine.filter(a => isT(a.Success)).length;
+      return `<button class="kcard" data-act="cardProgress" data-id="${id}">
+        <span class="front-sm" style="font-size:18px;display:block">${esc(c.Front)}</span>
+        <span class="muted small block" style="margin-top:4px">${mine.length} attempt${mine.length === 1 ? '' : 's'} · ${ok} successful</span></button>`;
+    }).join('');
+    return `<div class="kcol"><div class="rowb" style="margin-bottom:4px"><span class="badge">Week ${w}</span><span class="muted small">days ${WEEK_RANGE[w]}</span></div>
+      ${items || '<p class="muted small" style="margin-top:10px">No attempts</p>'}</div>`;
+  });
+  return nav + `<div class="kanban kanban4">${cols.join('')}</div>`;
+}
+
 function viewProgress() {
   const d = S.data;
   if (!d.decks.length) return '<p class="muted">No decks yet.</p>';
@@ -603,15 +733,9 @@ function viewProgress() {
     const pct = s.total ? Math.round(s.retrieved / s.total * 100) : 0;
     return `<div title="${new Date(Number(s.StartedAt)).toLocaleDateString()}: ${s.retrieved}/${s.total}" style="flex:1;background:var(--sage);border-radius:6px 6px 2px 2px;min-height:4px;height:${Math.max(4, pct)}%"></div>`;
   }).join('');
-  const kanbanCol = l => {
-    const xs = cards.filter(c => +c.Level === l);
-    return `<div class="kcol"><div class="rowb" style="margin-bottom:4px">${levelBadge(l)}<span class="muted small">${xs.length}</span></div>
-      ${xs.map(c => `<button class="kcard" data-act="cardProgress" data-id="${c.CardID}">
-        <span class="front-sm" style="font-size:18px;display:block">${esc(c.Front)}</span>
-        <span class="muted small block" style="margin-top:4px">${+c.Level === 1 ? `${c.Streak || 0} of 2 successes` : (+c.GoalSeconds > 0 ? `goal ${c.GoalSeconds}s` : 'goal not set')}</span></button>`).join('')
-        || '<p class="muted small" style="margin-top:10px">No cards</p>'}</div>`;
-  };
   const select = `<select data-sel="progDeck" style="max-width:320px">${d.decks.slice().sort(byName).map(x => `<option value="${x.DeckID}" ${x.DeckID === deck.DeckID ? 'selected' : ''}>${esc(x.Name)}</option>`).join('')}</select>`;
+  const group = S.progGroup === 'week' ? 'week' : 'level';
+  const switchBar = btnRow([['level', 'By level'], ['week', 'By week']], group, 'progGroup');
   return `<div class="rowb" style="margin-bottom:18px"><h1>Progress</h1>${select}</div>
     <div class="panel">
       <p class="eyebrow">${cards.length} cards</p>
@@ -620,8 +744,8 @@ function viewProgress() {
       <p class="eyebrow">Words retrieved per session (last 15)</p>
       <div style="display:flex;align-items:flex-end;gap:6px;height:110px">${chart || '<span class="muted small">No sessions yet.</span>'}</div>
     </div>
-    <h2 class="section">Card board</h2>
-    <div class="kanban">${[1, 2, 3].map(kanbanCol).join('')}</div>`;
+    <div class="rowb" style="margin:28px 0 14px"><h2 class="section" style="margin:0">Card board</h2>${switchBar}</div>
+    ${group === 'week' ? weekBoard(deck, cards) : levelBoard(cards)}`;
 }
 
 /* Admin */
@@ -712,10 +836,18 @@ function updatePreview() {
 function progressModal(c) {
   if (!c) return '<p class="muted">Card not found.</p>';
   const d = S.data, ro = isAdmin();
-  const at = d.attempts.filter(a => a.CardID === c.CardID).sort((a, b) => Number(b.StartedAt) - Number(a.StartedAt));
+  const at = sortNewest(enrich(d.attempts.filter(a => a.CardID === c.CardID)));
   const ok = at.filter(a => isT(a.Success)).length;
   const rate = at.length ? Math.round(ok / at.length * 100) + '%' : '—';
   const best = c.BestSeconds !== '' && c.BestSeconds != null ? fmtT(c.BestSeconds) : '—';
+  const last = at[0];
+  const limit = last ? (last.Mode === 'L1' ? 90 : Number(last.GoalSeconds) || 0) : 0;
+  const answer = last
+    ? `<p class="eyebrow" style="margin-top:20px">Latest attempt</p>
+       <div class="big-score">${last.WordsRetrieved} of ${last.WordsTotal} words</div>
+       <p>${isT(last.Success) ? 'Successful attempt' : 'Not successful'} · ${fmtT(last.TimeSeconds)}${limit ? ` (limit ${limit}s)` : ''}${last.timedOut ? ' · time ran out' : ''}</p>
+       ${chipsHtml(attemptWords(last), Array.isArray(last.retrieved) ? last.retrieved : null, {center: true, note: true})}`
+    : `<p class="eyebrow" style="margin-top:20px">Answer</p>${chipsHtml(parseWordsClient(c.Back), null, {center: true})}`;
   const goalForm = !ro && +c.Level >= 2 ? `<form data-form="goal" class="rowb" style="align-items:flex-end;margin-top:8px">
       <input type="hidden" name="cardId" value="${c.CardID}">
       <label style="flex:1">Time goal (seconds)<input name="seconds" type="number" min="1" max="600" value="${+c.GoalSeconds || 15}"></label>
@@ -723,6 +855,7 @@ function progressModal(c) {
   return `<div class="rowb"><p class="eyebrow" style="margin:0">Card progress</p><button type="button" class="ghost" data-act="closeModal" aria-label="Close">✕</button></div>
     <h2 style="margin-top:6px">${esc(c.Front)}</h2>
     <div class="row">${levelBadge(c.Level)}</div>
+    ${answer}
     <div class="stats">
       <div class="stat"><div class="k">Attempts</div><div class="v">${at.length}</div></div>
       <div class="stat"><div class="k">Success</div><div class="v">${rate}</div></div>
@@ -732,9 +865,7 @@ function progressModal(c) {
     ${+c.Level === 1 ? '<p class="muted small">Two successful attempts in a row move this card to Level 2.</p>' : ''}
     ${goalForm}
     <h3 style="margin:22px 0 6px">Recent attempts</h3>
-    ${at.slice(0, 10).map(a => `<div class="attempt"><span>${new Date(Number(a.StartedAt)).toLocaleString()}</span>
-      <span class="muted small">${a.Mode} · ${a.WordsRetrieved}/${a.WordsTotal} · ${fmtT(a.TimeSeconds)} · ${isT(a.Success) ? 'Success' : 'Not successful'}</span></div>`).join('')
-      || '<p class="muted small">No attempts yet.</p>'}`;
+    ${at.slice(0, 10).map(a => attemptRow(a, {showDeck: false, link: false})).join('') || '<p class="muted small">No attempts yet.</p>'}`;
 }
 
 /* ---------- Practice runner ---------- */
@@ -1003,13 +1134,19 @@ document.addEventListener('click', async e => {
   if (dk) { S.deckFor = dk.dataset.deck; S.newCard = false; return renderView(); }
   const b = e.target.closest('[data-act]'); if (!b) return;
   switch (b.dataset.act) {
-    case 'histView': S.histView = b.dataset.id; S.histDay = null; return renderView();
-    case 'histMonth': {
-      const now = new Date(), mv = S.histMonth || {y: now.getFullYear(), m: now.getMonth()};
-      const t = new Date(mv.y, mv.m + Number(b.dataset.id), 1);
-      S.histMonth = {y: t.getFullYear(), m: t.getMonth()}; S.histDay = null; return renderView();
-    }
-    case 'histDay': S.histDay = b.dataset.id; return renderView();
+    case 'hTab': S.hTab = b.dataset.id; S.hView = 'list'; S.hDay = null; return renderView();
+    case 'hView': S.hView = b.dataset.id; S.hDay = null; return renderView();
+    case 'hGroup': S.hGroup = b.dataset.id; return renderView();
+    case 'hMonth': S.hMonth = shiftMonth(S.hMonth || nowMonth(), Number(b.dataset.id)); S.hDay = null; return renderView();
+    case 'hDay': S.hDay = b.dataset.id; return renderView();
+    case 'hDeckPick': S.hDeck = b.dataset.id; S.hView = 'list'; S.hDay = null; return renderView();
+    case 'hDeckBack': S.hDeck = null; S.hDay = null; return renderView();
+    case 'hCardDeckPick': S.hCardDeck = b.dataset.id; S.hCard = null; S.hDay = null; return renderView();
+    case 'hCardDeckBack': S.hCardDeck = null; S.hCard = null; S.hDay = null; return renderView();
+    case 'hCardPick': S.hCard = b.dataset.id; S.hView = 'list'; S.hDay = null; return renderView();
+    case 'hCardBack': S.hCard = null; S.hDay = null; return renderView();
+    case 'progGroup': S.progGroup = b.dataset.id; return renderView();
+    case 'progMonth': S.progMonth = shiftMonth(S.progMonth || nowMonth(), Number(b.dataset.id)); return renderView();
     case 'showAll': S.showAll = true; S.allView = S.allView || 'list'; return renderView();
     case 'hideAll': S.showAll = false; return renderView();
     case 'allView': S.allView = b.dataset.id; return renderView();
