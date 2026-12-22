@@ -172,6 +172,17 @@ button.kcard{display:block;width:100%;text-align:left;margin-top:10px;padding:12
 .whead{font-family:Montserrat,sans-serif;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--lsage);margin:18px 0 8px}
 .kanban4{grid-template-columns:repeat(4,minmax(0,1fr))}
 @media(max-width:720px){.kanban4{grid-template-columns:1fr}}
+/* Modal scrolling fix: keep tall content reachable from the top */
+#modal{align-items:flex-start}
+.sheet{margin:auto}
+
+/* Collapsible attempt rows */
+.attrow{padding:0;overflow:hidden}
+.attrow summary{cursor:pointer;list-style:none;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 16px}
+.attrow summary::-webkit-details-marker{display:none}
+.attrow summary:hover{background:rgba(230,214,184,.04)}
+.attrow[open] summary{border-bottom:1px solid var(--line)}
+.attrow .attbody{padding:12px 16px 16px}
 </style>
 </head>
 <body>
@@ -533,15 +544,32 @@ const shiftMonth = (mv, delta) => { const t = new Date(mv.y, mv.m + delta, 1); r
 const ymOf = mv => `${mv.y}-${pad(mv.m + 1)}`;
 const monthTitle = mv => new Date(mv.y, mv.m, 1).toLocaleDateString(undefined, {month: 'long', year: 'numeric'});
 const monthLabel = ym => new Date(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)) - 1, 1).toLocaleDateString(undefined, {month: 'long', year: 'numeric'});
-const fmtDay = ld => { const [y, m, d] = String(ld).split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString(undefined, {weekday: 'short', day: 'numeric', month: 'short', year: 'numeric'}); };
+const fmtDay = ld => {
+  if (!ld) return 'Unknown date';
+  const [y, m, d] = String(ld).split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString(undefined, {weekday: 'short', day: 'numeric', month: 'short', year: 'numeric'});
+};
 /* Week 1 = days 1-7, Week 2 = 8-14, Week 3 = 15-21, Week 4 = 22 to end of month */
 const weekOf = ld => Math.min(4, Math.floor((Number(ld.slice(8, 10)) - 1) / 7) + 1);
 const WEEK_RANGE = {1: '1–7', 2: '8–14', 3: '15–21', 4: '22–end'};
 
-/* Adds date (from the session's LocalDate) and deckId to each attempt */
+/* Normalises any date value to a local YYYY-MM-DD string */
+function toDay(v) {
+  if (v === undefined || v === null || v === '') return '';
+  if (v instanceof Date) return dayKey(v.getTime());
+  const s = String(v).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s; // plain date: use as-is
+  const t = /^\d+$/.test(s) ? new Date(Number(s)) : new Date(s); // timestamps: convert to local time
+  return isNaN(t) ? '' : dayKey(t.getTime());
+}
+
+/* Adds a clean date and deckId to each attempt */
 function enrich(list) {
   const sm = Object.fromEntries(S.data.sessions.map(s => [s.SessionID, s]));
-  return list.map(a => { const s = sm[a.SessionID] || {}; return {...a, date: s.LocalDate || dayKey(a.StartedAt), deckId: s.DeckID || ''}; });
+  return list.map(a => {
+    const s = sm[a.SessionID] || {};
+    return {...a, date: toDay(s.LocalDate) || toDay(a.StartedAt), deckId: s.DeckID || ''};
+  });
 }
 function sortNewest(list) {
   return list.slice().sort((x, y) => (y.date > x.date ? 1 : y.date < x.date ? -1 : Number(y.StartedAt) - Number(x.StartedAt)));
@@ -568,12 +596,17 @@ function resultLine(a) {
 }
 function attemptRow(a, opts = {}) {
   const c = cardOf(a.CardID);
-  const deck = opts.showDeck ? ` <span class="muted small">· ${esc(deckName(a.deckId))}</span>` : '';
-  const body = `<div class="rowb"><span><strong class="front-sm" style="font-size:19px">${esc(c ? c.Front : '(deleted card)')}</strong>${deck}</span>
-      <span class="muted small">${esc(fmtDay(a.date))} · ${esc(a.Mode)}</span></div>
-    ${chipsHtml(attemptWords(a), Array.isArray(a.retrieved) ? a.retrieved : null, {note: true})}
-    <p class="muted small" style="margin:6px 0 0">${resultLine(a)}</p>`;
-  return opts.link ? `<div class="attrow" data-act="cardProgress" data-id="${esc(a.CardID)}">${body}</div>` : `<div class="attrow">${body}</div>`;
+  const ok = isT(a.Success);
+  const deck = opts.showDeck ? ` · ${esc(deckName(a.deckId))}` : '';
+  const head = `<span style="min-width:0">
+      <strong class="front-sm" style="font-size:19px;display:block">${esc(c ? c.Front : '(deleted card)')}</strong>
+      <span class="muted small block" style="margin-top:2px">${esc(fmtDay(a.date))} · ${esc(a.Mode)} · ${a.WordsRetrieved}/${a.WordsTotal} · ${fmtT(a.TimeSeconds)}${deck}</span>
+    </span>
+    <span class="badge ${ok ? 'ok' : ''}">${ok ? 'Success' : 'Not successful'}</span>`;
+  const body = `${chipsHtml(attemptWords(a), Array.isArray(a.retrieved) ? a.retrieved : null, {note: true})}
+    <p class="muted small" style="margin:6px 0 0">${resultLine(a)}</p>
+    ${opts.link ? `<button class="ghost" style="margin-top:10px" data-act="cardProgress" data-id="${esc(a.CardID)}">Open card progress</button>` : ''}`;
+  return `<details class="panel attrow" style="padding:0"><summary>${head}</summary><div class="attbody">${body}</div></details>`;
 }
 
 /* List grouped by month, optionally split into weeks (S.hGroup = 'month' | 'week') */
