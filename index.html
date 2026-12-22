@@ -154,6 +154,17 @@ main{max-width:920px;margin:0 auto;padding:28px 24px 80px}
 
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--champagne);color:var(--dark);padding:12px 18px;border-radius:12px;opacity:0;transition:opacity .3s;pointer-events:none;z-index:50;max-width:90vw;font-weight:500;font-family:Montserrat,sans-serif;font-size:14px}
 #toast.show{opacity:1}
+/* Added: all decks, history calendar, progress board */
+.tablewrap{padding:8px 16px;overflow-x:auto}
+.calgrid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+.calhead{font-family:Montserrat,sans-serif;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--sub);text-align:center;padding:4px 0}
+.calday{background:var(--panel);border:1px solid var(--line);border-radius:10px;min-height:84px;padding:6px;font-size:13px;overflow:hidden}
+.calday.has{border-color:var(--antique)}
+.calday button{width:100%;font-size:12px;padding:4px 6px;min-height:0;margin-top:4px;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kanban{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+@media(max-width:720px){.kanban{grid-template-columns:1fr}}
+.kcol{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px;min-height:140px}
+button.kcard{display:block;width:100%;text-align:left;margin-top:10px;padding:12px;background:var(--dark);border-radius:12px}
 </style>
 </head>
 <body>
@@ -430,6 +441,7 @@ function viewPractice() {
 function viewDecks() {
   if (S.deckFor) return deckPage();
   if (S.topicFor) return topicPage();
+  if (S.showAll) return allDecksView();
   const d = S.data, ro = isAdmin(), topics = topicList();
   const countIn = id => d.decks.filter(x => x.TopicID === id).length;
   const newTopicForm = !ro && S.newTopic ? `<form class="panel" data-form="topic">
@@ -445,8 +457,27 @@ function viewDecks() {
     ${newTopicForm}
     <div class="grid">${tiles}${addTile}</div>
     ${!topics.length && ro ? '<p class="muted" style="margin-top:14px">No topics yet.</p>' : ''}
-    <h2 class="section">All decks</h2>
-    ${listDecks(d.decks.slice().sort(byName))}`;
+    <div class="rowb" style="margin-top:28px"><h2 class="section" style="margin:0">All decks</h2>
+      <button data-act="showAll">Show all decks</button></div>`;
+}
+
+function allDecksView() {
+  const decks = S.data.decks.slice().sort(byName), mode = S.allView || 'list';
+  const bar = `<div class="rowb" style="margin-bottom:18px"><button class="ghost" data-act="hideAll">← Topics</button>
+    <div class="row"><button class="${mode === 'list' ? 'primary' : ''}" data-act="allView" data-id="list">List</button>
+    <button class="${mode === 'gallery' ? 'primary' : ''}" data-act="allView" data-id="gallery">Gallery</button></div></div>`;
+  const head = `<h1>All decks</h1><p class="muted small" style="margin-bottom:20px">${decks.length} deck${decks.length === 1 ? '' : 's'}</p>`;
+  if (!decks.length) return bar + head + '<p class="muted">No decks yet.</p>';
+  if (mode === 'gallery') {
+    const groups = ['stage1', 'stage2', 'mastered', 'empty'].map(k => [k, decks.filter(x => x.stage === k)]).filter(([, xs]) => xs.length);
+    return bar + head + groups.map(([k, xs]) => `<h2 class="section">${STAGE_TXT[k]}</h2><div class="grid">${xs.map(x => `<button class="tile" data-deck="${x.DeckID}">
+      <span class="tile-name">${esc(x.Name)}</span><span class="muted small">${esc(topicName(x.TopicID))} · ${x.count} cards</span></button>`).join('')}</div>`).join('');
+  }
+  return bar + head + `<div class="panel tablewrap"><table style="width:100%;border-collapse:collapse;font-size:15px">
+    <tr style="text-align:left;color:var(--sub);font-family:Montserrat;font-size:12px;letter-spacing:.06em;text-transform:uppercase">
+      <th style="padding:10px 6px">Name</th><th>Category</th><th>Cards</th><th>Level</th></tr>
+    ${decks.map(x => `<tr style="border-top:1px solid var(--line)"><td style="padding:12px 6px"><button class="ghost" data-deck="${x.DeckID}">${esc(x.Name)}</button></td>
+      <td>${esc(topicName(x.TopicID))}</td><td>${x.count}</td><td>${STAGE_TXT[x.stage]}</td></tr>`).join('')}</table></div>`;
 }
 
 function topicPage() {
@@ -485,23 +516,77 @@ function deckPage() {
 }
 
 /* History */
-function viewHistory() {
+function retrievedList(a) {
+  let v = a.Retrieved;
+  if (v === undefined || v === null || v === '') return null;
+  if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = v.split(',').map(s => s.trim()); } }
+  return Array.isArray(v) ? v.map(isT) : null;
+}
+
+function blockChips(card, a) {
+  const got = retrievedList(a);
+  if (!got) return '<p class="muted small" style="margin:6px 0 0">Word results were not saved for this attempt.</p>';
+  const words = parseWordsClient(card ? card.Back : '');
+  const list = words.length ? words : got.map((_, i) => `Box ${i + 1}`);
+  return `<div class="words" style="justify-content:flex-start;margin:8px 0 0">${list.map((w, i) =>
+    `<span class="word ${got[i] ? 'r' : 'm'}">${esc(w)}<span class="mark">${got[i] ? '✓' : '✕'}</span></span>`).join('')}</div>`;
+}
+
+const dayKey = ms => { const t = new Date(Number(ms)); return `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`; };
+const deckName = id => { const x = S.data.decks.find(k => k.DeckID === id); return x ? x.Name : 'Deleted deck'; };
+
+function historySession(s) {
   const d = S.data;
-  const sessions = [...d.sessions].sort((a, b) => b.StartedAt - a.StartedAt);
-  if (!sessions.length) return '<p class="muted">No sessions yet.</p>';
-  const cardName = id => { const c = d.cards.find(x => x.CardID === id); return c ? c.Front : '(deleted card)'; };
-  return sessions.map(s => {
-    const deck = d.decks.find(x => x.DeckID === s.DeckID);
-    const atts = d.attempts.filter(a => a.SessionID === s.SessionID);
-    const sessionSecs = atts.reduce((t, a) => t + Number(a.TimeSeconds || 0), 0);
-    const date = new Date(Number(s.StartedAt)).toLocaleDateString(undefined, {day: 'numeric', month: 'long', year: 'numeric'});
-    const badge = s.Status === 'Partial' ? ' · Partial' : s.Status === 'Active' ? ' · Unfinished' : '';
-    return `<details class="panel"><summary><strong>${esc(deck ? deck.Name : 'Deleted deck')}</strong> <span class="muted small">· ${date} · Day ${s.DayNumber}${badge}</span>
-      <span class="muted small block" style="margin-top:4px">${s.retrieved} out of ${s.total} words retrieved in ${sessionSecs.toFixed(1)} seconds</span></summary>
-      <div style="margin-top:14px">${atts.map(a => `<div class="attempt"><span>${esc(cardName(a.CardID))}</span>
-        <span class="muted small">${a.WordsRetrieved} out of ${a.WordsTotal} words retrieved in ${Number(a.TimeSeconds || 0).toFixed(1)} seconds</span></div>`).join('')}</div>
-    </details>`;
-  }).join('');
+  const deck = d.decks.find(x => x.DeckID === s.DeckID);
+  const atts = d.attempts.filter(a => a.SessionID === s.SessionID);
+  const sessionSecs = atts.reduce((t, a) => t + Number(a.TimeSeconds || 0), 0);
+  const date = new Date(Number(s.StartedAt)).toLocaleDateString(undefined, {day: 'numeric', month: 'long', year: 'numeric'});
+  const badge = s.Status === 'Partial' ? ' · Partial' : s.Status === 'Active' ? ' · Unfinished' : '';
+  return `<details class="panel"><summary><strong>${esc(deck ? deck.Name : 'Deleted deck')}</strong> <span class="muted small">· ${date} · Day ${s.DayNumber}${badge}</span>
+    <span class="muted small block" style="margin-top:4px">${s.retrieved} out of ${s.total} words retrieved in ${sessionSecs.toFixed(1)} seconds</span></summary>
+    <div style="margin-top:14px">${atts.map(a => {
+      const c = d.cards.find(x => x.CardID === a.CardID);
+      return `<div class="attempt" style="display:block">
+        <div class="rowb"><span>${esc(c ? c.Front : '(deleted card)')}</span>
+        <span class="muted small">${a.WordsRetrieved} out of ${a.WordsTotal} words retrieved in ${Number(a.TimeSeconds || 0).toFixed(1)} seconds</span></div>
+        ${blockChips(c, a)}</div>`;
+    }).join('')}</div></details>`;
+}
+
+function historyCalendar() {
+  const d = S.data, now = new Date();
+  const mv = S.histMonth || {y: now.getFullYear(), m: now.getMonth()};
+  const byDay = {};
+  d.sessions.forEach(s => { const k = dayKey(s.StartedAt); (byDay[k] = byDay[k] || []).push(s); });
+  const days = new Date(mv.y, mv.m + 1, 0).getDate(), lead = new Date(mv.y, mv.m, 1).getDay();
+  const cells = Array(lead).fill('<div></div>');
+  for (let day = 1; day <= days; day++) {
+    const k = `${mv.y}-${pad(mv.m + 1)}-${pad(day)}`, ss = byDay[k] || [];
+    const inner = !ss.length ? '' : ss.length === 1
+      ? `<button class="ghost" data-act="histDay" data-id="${k}">${esc(deckName(ss[0].DeckID))}</button>`
+      : `<button class="ghost" data-act="histDay" data-id="${k}">${ss.length} sessions</button>`;
+    cells.push(`<div class="calday ${ss.length ? 'has' : ''}"><div class="muted small">${day}</div>${inner}</div>`);
+  }
+  const title = new Date(mv.y, mv.m, 1).toLocaleDateString(undefined, {month: 'long', year: 'numeric'});
+  const heads = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(w => `<div class="calhead">${w}</div>`).join('');
+  let dayList = '';
+  if (S.histDay && byDay[S.histDay]) {
+    const list = byDay[S.histDay].slice().sort((a, b) => Number(b.StartedAt) - Number(a.StartedAt));
+    const dd = new Date(Number(list[0].StartedAt)).toLocaleDateString(undefined, {weekday: 'long', day: 'numeric', month: 'long'});
+    dayList = `<h2 class="section">${esc(dd)}</h2>` + list.map(historySession).join('');
+  }
+  return `<div class="rowb" style="margin-bottom:14px"><button class="ghost" data-act="histMonth" data-id="-1">←</button>
+      <h2 style="font-size:26px">${title}</h2><button class="ghost" data-act="histMonth" data-id="1">→</button></div>
+    <div class="calgrid">${heads}${cells.join('')}</div>${dayList}`;
+}
+
+function viewHistory() {
+  const d = S.data, mode = S.histView || 'list';
+  const bar = `<div class="row" style="margin-bottom:18px"><button class="${mode === 'list' ? 'primary' : ''}" data-act="histView" data-id="list">List</button>
+    <button class="${mode === 'calendar' ? 'primary' : ''}" data-act="histView" data-id="calendar">Calendar</button></div>`;
+  if (!d.sessions.length) return bar + '<p class="muted">No sessions yet.</p>';
+  if (mode === 'calendar') return bar + historyCalendar();
+  return bar + [...d.sessions].sort((a, b) => Number(b.StartedAt) - Number(a.StartedAt)).map(historySession).join('');
 }
 
 /* Progress */
@@ -518,13 +603,14 @@ function viewProgress() {
     const pct = s.total ? Math.round(s.retrieved / s.total * 100) : 0;
     return `<div title="${new Date(Number(s.StartedAt)).toLocaleDateString()}: ${s.retrieved}/${s.total}" style="flex:1;background:var(--sage);border-radius:6px 6px 2px 2px;min-height:4px;height:${Math.max(4, pct)}%"></div>`;
   }).join('');
-  const rows = cards.map(c => {
-    const at = d.attempts.filter(a => a.CardID === c.CardID);
-    const ok = at.filter(a => isT(a.Success)).length;
-    const rate = at.length ? Math.round(ok / at.length * 100) + '%' : '—';
-    const best = c.BestSeconds !== '' && c.BestSeconds != null ? fmtT(c.BestSeconds) : '—';
-    return `<tr><td>${esc(c.Front)}</td><td>L${c.Level}</td><td>${+c.GoalSeconds > 0 ? c.GoalSeconds + 's' : '—'}</td><td>${best}</td><td>${at.length}</td><td>${rate}</td><td><div class="icons">${cardIcons(c)}</div></td></tr>`;
-  }).join('');
+  const kanbanCol = l => {
+    const xs = cards.filter(c => +c.Level === l);
+    return `<div class="kcol"><div class="rowb" style="margin-bottom:4px">${levelBadge(l)}<span class="muted small">${xs.length}</span></div>
+      ${xs.map(c => `<button class="kcard" data-act="cardProgress" data-id="${c.CardID}">
+        <span class="front-sm" style="font-size:18px;display:block">${esc(c.Front)}</span>
+        <span class="muted small block" style="margin-top:4px">${+c.Level === 1 ? `${c.Streak || 0} of 2 successes` : (+c.GoalSeconds > 0 ? `goal ${c.GoalSeconds}s` : 'goal not set')}</span></button>`).join('')
+        || '<p class="muted small" style="margin-top:10px">No cards</p>'}</div>`;
+  };
   const select = `<select data-sel="progDeck" style="max-width:320px">${d.decks.slice().sort(byName).map(x => `<option value="${x.DeckID}" ${x.DeckID === deck.DeckID ? 'selected' : ''}>${esc(x.Name)}</option>`).join('')}</select>`;
   return `<div class="rowb" style="margin-bottom:18px"><h1>Progress</h1>${select}</div>
     <div class="panel">
@@ -534,14 +620,8 @@ function viewProgress() {
       <p class="eyebrow">Words retrieved per session (last 15)</p>
       <div style="display:flex;align-items:flex-end;gap:6px;height:110px">${chart || '<span class="muted small">No sessions yet.</span>'}</div>
     </div>
-    <h2 class="section">Card progress</h2>
-    <div class="panel" style="padding:8px 16px;overflow-x:auto">
-      <table style="width:100%;border-collapse:collapse;font-size:15px">
-        <tr style="text-align:left;color:var(--sub);font-family:Montserrat;font-size:12px;letter-spacing:.06em;text-transform:uppercase">
-          <th style="padding:10px 6px">Card</th><th>Level</th><th>Goal</th><th>Best</th><th>Attempts</th><th>Success</th><th></th></tr>
-        ${rows || '<tr><td colspan="7" class="muted">No cards.</td></tr>'}
-      </table>
-    </div>`;
+    <h2 class="section">Card board</h2>
+    <div class="kanban">${[1, 2, 3].map(kanbanCol).join('')}</div>`;
 }
 
 /* Admin */
@@ -694,11 +774,11 @@ function clearTimers() {
 
 function beginItem() {
   const r = S.run, it = r.items[r.idx];
-  r.marks = it.words.map(() => null); r.elapsed = 0; r.startTs = 0; r.saving = false;
-  setPhase(it.needsGoal ? 'goal' : 'read');
+  r.marks = it.words.map(() => null); r.elapsed = 0; r.startTs = 0; r.saving = false; r.timedOut = false;
+  setPhase(it.needsGoal ? 'goal' : (r.idx === 0 && !r.armed ? 'ready' : 'read'));
 }
 
-/* The 3-second question countdown hands straight to the answer clock, with no button press in between. */
+/* 4-3-2-1 countdown before each card. The first card waits for "When Ready". */
 function setPhase(p) {
   const r = S.run; if (!r) return;
   clearTimers();
@@ -707,7 +787,7 @@ function setPhase(p) {
   if (p === 'answer') { r.startTs = Date.now(); r.clock = setInterval(tickClock, 100); }
   drawRun();
   if (p === 'answer') tickClock();
-  if (p === 'read') countdown(3, () => setPhase(it.mode === 'L3' ? 'readback' : 'answer'));
+  if (p === 'read') countdown(4, () => setPhase(it.mode === 'L3' ? 'readback' : 'answer'));
   if (p === 'readback') countdown(3, () => setPhase('answer'));
 }
 
@@ -725,13 +805,14 @@ function countdown(n, done) {
 function tickClock() {
   const r = S.run, el = $('#clock'); if (!r || !el) return;
   const it = r.items[r.idx], s = (Date.now() - r.startTs) / 1000;
+  if (s >= it.limit) { r.timedOut = true; stopAnswer(); return; }
   el.textContent = fmtT(s);
-  el.classList.toggle('over', s > it.limit);
 }
 
 function stopAnswer() {
   const r = S.run; if (!r || r.phase !== 'answer') return;
-  r.elapsed = (Date.now() - r.startTs) / 1000;
+  const it = r.items[r.idx];
+  r.elapsed = r.timedOut ? it.limit : (Date.now() - r.startTs) / 1000;
   setPhase('flip');
 }
 
@@ -750,8 +831,11 @@ function drawRun() {
       body = `${front}<p class="muted">Set a time goal for this card, in seconds.</p>
         <div class="goalrow"><input id="goalIn" type="number" min="1" max="600" value="15">
         <button class="primary" id="goalBtn">Set goal and continue</button></div>`; break;
+    case 'ready':
+      body = `${front}<p class="muted">${limitTxt}. When you are set, the countdown starts.</p>
+        <button class="primary block lg block-btn" id="readyBtn">When Ready · Space</button>`; break;
     case 'read':
-      body = `${front}<p class="cue">READ THE QUESTION ALOUD</p><div class="count" id="cnt">3</div>`; break;
+      body = `${front}<p class="cue">READ THE QUESTION ALOUD. STARTING IN</p><div class="count" id="cnt">4</div>`; break;
     case 'readback':
       body = `${front}<p class="cue">READ THE ANSWER. IT HIDES IN <span id="cnt">3</span></p>
         <div class="words">${it.words.map(w => `<span class="word">${esc(w.text)}</span>`).join('')}</div>`; break;
@@ -761,13 +845,14 @@ function drawRun() {
         <button class="primary block lg block-btn" id="stopBtn">I've said it · Space</button>`; break;
     case 'flip': {
       const all = r.marks.every(m => m !== null);
-      body = `${front}<p class="cue">CLICK ON ALL THE WORDS YOU'VE SUCCESSFULLY RETRIEVED.</p>
+      const cue = r.timedOut ? 'TIME RAN OUT. CLICK ON ALL THE WORDS YOU RETRIEVED.' : "CLICK ON ALL THE WORDS YOU'VE SUCCESSFULLY RETRIEVED.";
+      body = `${front}<p class="cue">${cue}</p>
         <div class="words">${it.words.map((w, i) => {
           const st = r.marks[i] === true ? 'r' : r.marks[i] === false ? 'm' : '';
           return `<button class="word ${st}" data-w="${i}" aria-pressed="${st === 'r'}">${esc(w.text)}<span class="mark">${st === 'r' ? '✓' : st === 'm' ? '✕' : ''}</span></button>`;
         }).join('')}</div>
         <div class="rowb center" style="margin-bottom:10px"><button id="allBtn">Mark all retrieved</button></div>
-        <p class="muted small">Time ${fmtT(r.elapsed)}${r.elapsed > it.limit ? ' · over the limit' : ''} · Keys 1 and 0 mark the next word</p>
+        <p class="muted small">Time ${fmtT(r.elapsed)} · Keys 1 and 0 mark the next word</p>
         <button class="primary block lg block-btn" id="saveBtn" ${all ? '' : 'disabled'}>Save attempt · Enter</button>`; break;
     }
     case 'saving':
@@ -791,7 +876,7 @@ function resultHtml() {
     ${note}
     <h3 class="prompt" style="font-size:22px;margin-top:14px">${esc(it.front)}</h3>
     <div class="words">${it.words.map((w, i) => `<span class="word ${r.marks[i] ? 'r' : 'm'}">${esc(w.text)}</span>`).join('')}</div>
-    <button class="primary block lg block-btn" id="nextBtn">${last ? 'See summary' : 'Next card · Enter'}</button>`;
+    <button class="primary block lg block-btn" id="nextBtn">${last ? 'See summary' : 'Show Next Card · Enter'}</button>`;
 }
 
 function summaryHtml() {
@@ -825,7 +910,8 @@ async function submitAttempt() {
   const r = S.run; if (!r || r.saving) return;
   const it = r.items[r.idx];
   const payload = {sessionId: r.sessionId, cardId: it.cardId, startedAt: Date.now() - Math.round(r.elapsed * 1000),
-    timeSeconds: Math.round(r.elapsed * 100) / 100, retrieved: r.marks.map(m => m === true), clientId: uid()};
+    timeSeconds: Math.round(r.elapsed * 100) / 100, retrieved: r.marks.map(m => m === true), clientId: uid(),
+    timedOut: !!r.timedOut};
   r.saving = true;
   enqueue(payload);
   setPhase('saving');
@@ -857,7 +943,7 @@ async function setGoalRun() {
     updateLocalCard(res.card);
     it.goal = sec; it.limit = sec; it.needsGoal = false;
     pill('saved', 'Saved');
-    setPhase('read');
+    setPhase(r.idx === 0 && !r.armed ? 'ready' : 'read');
   } catch (err) { toast(err.message); }
 }
 
@@ -883,6 +969,7 @@ async function finishRun() {
 
 function runClick(e) {
   const r = S.run, t = e.target.closest('button'); if (!t) return;
+  if (t.id === 'readyBtn') { r.armed = true; return setPhase('read'); }
   if (t.id === 'goalBtn') return setGoalRun();
   if (t.id === 'stopBtn') return stopAnswer();
   if (t.id === 'allBtn') { r.marks = r.marks.map(() => true); return drawRun(); }
@@ -904,7 +991,7 @@ document.addEventListener('click', async e => {
   if (e.target.id === 'modal') return closeModal();
   const nav = e.target.closest('[data-view]');
   if (nav) {
-    if (nav.dataset.view === 'decks') { S.deckFor = null; S.topicFor = null; S.newTopic = false; S.newDeck = false; }
+    if (nav.dataset.view === 'decks') { S.deckFor = null; S.topicFor = null; S.newTopic = false; S.newDeck = false; S.showAll = false; }
     if (nav.dataset.view !== 'practice') S.pick = false;
     return show(nav.dataset.view);
   }
@@ -916,6 +1003,16 @@ document.addEventListener('click', async e => {
   if (dk) { S.deckFor = dk.dataset.deck; S.newCard = false; return renderView(); }
   const b = e.target.closest('[data-act]'); if (!b) return;
   switch (b.dataset.act) {
+    case 'histView': S.histView = b.dataset.id; S.histDay = null; return renderView();
+    case 'histMonth': {
+      const now = new Date(), mv = S.histMonth || {y: now.getFullYear(), m: now.getMonth()};
+      const t = new Date(mv.y, mv.m + Number(b.dataset.id), 1);
+      S.histMonth = {y: t.getFullYear(), m: t.getMonth()}; S.histDay = null; return renderView();
+    }
+    case 'histDay': S.histDay = b.dataset.id; return renderView();
+    case 'showAll': S.showAll = true; S.allView = S.allView || 'list'; return renderView();
+    case 'hideAll': S.showAll = false; return renderView();
+    case 'allView': S.allView = b.dataset.id; return renderView();
     case 'showPick': S.pick = true; return renderView();
     case 'hidePick': S.pick = false; return renderView();
     case 'newTopic': S.newTopic = true; return renderView();
@@ -998,22 +1095,23 @@ document.addEventListener('change', e => {
 });
 
 document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && S.modal) { closeModal(); return; }
   const r = S.run;
   if (!r || (e.target.matches && e.target.matches('input,textarea,select'))) return;
   if (e.key === ' ') {
     e.preventDefault();
-    if (r.phase === 'answer') stopAnswer();
+    if (r.phase === 'ready') { r.armed = true; setPhase('read'); }
+    else if (r.phase === 'answer') stopAnswer();
   } else if (e.key === 'Enter') {
     e.preventDefault();
-    if (r.phase === 'goal') setGoalRun();
+    if (r.phase === 'ready') { r.armed = true; setPhase('read'); }
+    else if (r.phase === 'goal') setGoalRun();
     else if (r.phase === 'answer') stopAnswer();
     else if (r.phase === 'flip' && r.marks.every(m => m !== null)) submitAttempt();
     else if (r.phase === 'result') nextCard();
   } else if ((e.key === '1' || e.key === '0') && r.phase === 'flip') {
     const i = r.marks.indexOf(null);
     if (i >= 0) { r.marks[i] = e.key === '1'; drawRun(); }
-  } else if (e.key === 'Escape' && S.modal) {
-    closeModal();
   }
 });
 
