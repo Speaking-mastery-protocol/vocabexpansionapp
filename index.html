@@ -187,6 +187,15 @@ button.kcard{display:block;width:100%;text-align:left;margin-top:10px;padding:12
 .dcard{background:var(--dark);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-top:10px;cursor:grab}
 .dcard select{font-size:13px;min-height:36px;padding:6px 8px;margin-top:8px}
 .admboard{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px;align-items:start}
+  /* Loading gear */
+#loader{position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:rgba(27,36,19,.78);backdrop-filter:blur(2px)}
+#loader.hidden{display:none}
+#loader .gear{width:72px;height:72px}
+#loader .teeth{transform-origin:50px 50px;animation:gearspin 1.6s linear infinite}
+#loader .gear-inner{animation:gearspin 1.6s linear infinite reverse;transform-origin:50% 50%}
+#loader .label{font-family:Montserrat,sans-serif;font-size:13px;letter-spacing:.12em;text-transform:uppercase;color:var(--champagne)}
+@keyframes gearspin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion: reduce){#loader .teeth,#loader .gear-inner{animation-duration:4s}}
 </style>
 </head>
 <body>
@@ -232,6 +241,23 @@ button.kcard{display:block;width:100%;text-align:left;margin-top:10px;padding:12
 <div id="run" class="hidden"></div>
 <div id="modal" class="hidden"><div class="sheet" id="sheet"></div></div>
 <div id="toast"></div>
+  <div id="loader" class="hidden" role="status" aria-live="polite" aria-label="Loading">
+  <svg class="gear" viewBox="0 0 100 100" aria-hidden="true">
+    <g class="teeth" fill="#B08945">
+      <rect x="44" y="2" width="12" height="20" rx="2"/>
+      <rect x="44" y="2" width="12" height="20" rx="2" transform="rotate(45 50 50)"/>
+      <rect x="44" y="2" width="12" height="20" rx="2" transform="rotate(90 50 50)"/>
+      <rect x="44" y="2" width="12" height="20" rx="2" transform="rotate(135 50 50)"/>
+      <rect x="44" y="2" width="12" height="20" rx="2" transform="rotate(180 50 50)"/>
+      <rect x="44" y="2" width="12" height="20" rx="2" transform="rotate(225 50 50)"/>
+      <rect x="44" y="2" width="12" height="20" rx="2" transform="rotate(270 50 50)"/>
+      <rect x="44" y="2" width="12" height="20" rx="2" transform="rotate(315 50 50)"/>
+      <circle cx="50" cy="50" r="34"/>
+    </g>
+    <circle class="gear-inner" cx="50" cy="50" r="14" fill="#1B2413" stroke="#D4AF61" stroke-width="3"/>
+  </svg>
+  <span class="label">Loading</span>
+</div>
 
 <script>
 /* Paste your Apps Script Web app URL here so learners don't have to type it. */
@@ -265,8 +291,27 @@ const freshState = () => ({role: '', name: '', data: null, view: 'practice', adm
 let S = freshState();
 const isAdmin = () => S.role === 'admin';
 
+/* ---------- Loader ---------- */
+/* Actions that run in the background or during a session; no gear for these */
+const QUIET_ACTIONS = new Set(['saveAttempt']);
+let busyCount = 0;
+function setBusy(on) {
+  busyCount = Math.max(0, busyCount + (on ? 1 : -1));
+  $('#loader').classList.toggle('hidden', busyCount === 0);
+}
+
 /* ---------- API ---------- */
 async function api(action, params = {}) {
+  const quiet = QUIET_ACTIONS.has(action);
+  if (!quiet) setBusy(true);
+  try {
+    return await apiCall(action, params);
+  } finally {
+    if (!quiet) setBusy(false);
+  }
+}
+
+async function apiCall(action, params = {}) {
   const url = localStorage.getItem(LS.api) || DEFAULT_API;
   if (!url) throw new Error('Paste the Web app URL on the sign-in page first.');
   let res;
