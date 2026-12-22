@@ -188,6 +188,7 @@ button.kcard{display:block;width:100%;text-align:left;margin-top:10px;padding:12
 .kcol.over{border-color:var(--gold)}
 .dcard{background:var(--dark);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-top:10px;cursor:grab}
 .dcard select{font-size:13px;min-height:36px;padding:6px 8px;margin-top:8px}
+.admboard{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px;align-items:start}
 </style>
 </head>
 <body>
@@ -339,11 +340,12 @@ async function enter() {
   S.role = localStorage.getItem(LS.role); S.name = localStorage.getItem(LS.name) || '';
   $('#login').classList.add('hidden'); $('#app').classList.remove('hidden');
   $('#who').textContent = S.name + (isAdmin() ? ' · admin' : '');
-  const tabs = isAdmin()
-    ? [['admin', 'Learners'], ['decks', 'Decks'], ['history', 'History'], ['progress', 'Progress']]
+    const tabs = isAdmin()
+    ? [['new', 'New Learner'], ['learners', 'Learners']]
     : [['practice', 'Practice'], ['decks', 'Decks'], ['history', 'History'], ['progress', 'Progress']];
   $('#nav').innerHTML = tabs.map(([v, l]) => `<button data-view="${v}">${l}</button>`).join('');
-  S.view = isAdmin() ? 'admin' : 'practice';
+   S.view = isAdmin() ? 'learners' : 'practice';
+  ADM = admFresh();
   try {
     if (isAdmin()) await refreshAdmin(); else await load();
     pill('saved', 'Saved');
@@ -404,12 +406,11 @@ function show(v) {
 }
 
 function renderView() {
-  const v = S.view, main = $('#main');
-  if (v !== 'admin' && !S.data) { main.innerHTML = `<p class="muted">${isAdmin() ? 'Pick a learner in the Learners tab.' : 'Loading…'}</p>`; return; }
-  const banner = isAdmin() && S.adminTarget && v !== 'admin'
-    ? `<div class="notice"><span>Read-only view of <strong>${esc(S.adminTarget.name)}</strong></span><button class="ghost" data-act="backAdmin">Back to learners</button></div>` : '';
-  const views = {practice: viewPractice, decks: viewDecks, history: viewHistory, progress: viewProgress, admin: viewAdmin};
-  main.innerHTML = banner + views[v]();
+  if (isAdmin()) return renderAdmin();
+  const main = $('#main');
+  if (!S.data) { main.innerHTML = '<p class="muted">Loading…</p>'; return; }
+  const views = {practice: viewPractice, decks: viewDecks, history: viewHistory, progress: viewProgress};
+  main.innerHTML = views[S.view]();
 }
 
 /* Practice: one button, then pick a deck */
@@ -1169,10 +1170,12 @@ function runClick(e) {
 document.addEventListener('click', async e => {
   if (S.run && e.target.closest('#run')) return runClick(e);
   if (e.target.id === 'modal') return closeModal();
+  if (isAdmin() && e.target.closest('[data-adm]')) return admClick(e);
   const nav = e.target.closest('[data-view]');
   if (nav) {
     if (nav.dataset.view === 'decks') { S.deckFor = null; S.topicFor = null; S.newTopic = false; S.newDeck = false; S.showAll = false; S.boardFrom = null; }
     if (nav.dataset.view !== 'practice') S.pick = false;
+    if (isAdmin()) { S.adminTarget = null; S.data = null; }
     return show(nav.dataset.view);
   }
   const st = e.target.closest('[data-start]');
@@ -1219,23 +1222,6 @@ document.addEventListener('click', async e => {
     case 'delCard':
       if (confirm('Delete this card and its words?')) return write('deleteCard', {cardId: b.dataset.id}, 'Card deleted');
       return;
-    case 'viewLearner':
-      S.adminTarget = {id: b.dataset.id, name: b.dataset.name}; S.progDeck = null; S.deckFor = null; S.topicFor = null;
-      try { await load(); } catch (err) { toast(err.message); }
-      return show('progress');
-    case 'backAdmin':
-      S.adminTarget = null; S.data = null; S.deckFor = null; S.topicFor = null;
-      try { await refreshAdmin(); } catch (err) { toast(err.message); }
-      return show('admin');
-    case 'resetPw': {
-      const pw = prompt(`New 5-digit password for ${b.dataset.name}:`);
-      if (pw === null) return;
-      if (!/^\d{5}$/.test(pw)) return toast('Password must be exactly 5 digits.');
-      return write('adminResetPassword', {userId: b.dataset.id, password: pw}, 'Password reset');
-    }
-    case 'toggleActive': return write('adminSetActive', {userId: b.dataset.id, active: b.dataset.on === '1'}, 'Updated');
-    case 'csv': return downloadCsv(b.dataset.id);
-    case 'csvAll': return downloadCsv('');
     case 'openBoard': S.boardFrom = S.deckFor; return renderView();
 case 'closeBoard': S.boardFrom = null; return renderView();
 case 'delDeck': {
@@ -1333,7 +1319,398 @@ document.addEventListener('keydown', e => {
     if (i >= 0) { r.marks[i] = e.key === '1'; drawRun(); }
   }
 });
+/* ===================== ADMIN CONSOLE ===================== */
+const admFresh = () => ({
+  listMode: 'gallery',
+  wiz: {step: 1, username: '', displayName: '', password: ''},
+  tab: 'activity', calMonth: null, day: null, session: null, sCard: null,
+  deck: null, dCard: null, pDeck: null, pCard: null
+});
+let ADM = admFresh();
+const WIZ_STEPS = [
+  {key: 'username', title: 'Username', label: 'Username', type: 'text', hint: 'The name the learner types to sign in.'},
+  {key: 'displayName', title: 'Display name', label: 'Display name', type: 'text', hint: 'The name shown to the learner and in the learner list.'},
+  {key: 'password', title: 'Password', label: 'Create a 5-digit password', type: 'password', hint: 'Exactly 5 digits. Give it to the learner.'}
+];
+const admSubReset = () => Object.assign(ADM, {tab: 'activity', calMonth: null, day: null, session: null, sCard: null,
+  deck: null, dCard: null, pDeck: null, pCard: null});
+const sDay = s => toDay(s.LocalDate) || toDay(s.StartedAt);
+const timeOf = v => new Date(Number(v)).toLocaleTimeString(undefined, {hour: '2-digit', minute: '2-digit'});
+const cardsOfDeck = id => S.data.cards.filter(c => c.DeckID === id).sort((a, b) => String(a.Front).localeCompare(String(b.Front)));
+const admLearner = () => (S.adminList || []).find(x => S.adminTarget && x.UserID === S.adminTarget.id)
+  || {DisplayName: S.adminTarget ? S.adminTarget.name : '', Username: ''};
+const admBack = (act, label) => `<div class="rowb" style="margin-bottom:14px"><button class="ghost" data-adm="${act}">← ${esc(label)}</button></div>`;
+const admHead = (act, label, title) => `${admBack(act, label)}<h2 style="font-size:32px;margin-bottom:14px">${esc(title)}</h2>`;
+const admSwitch = (items, cur, act) => `<div class="row" style="margin-bottom:16px">${items.map(([k, l]) =>
+  `<button class="${cur === k ? 'primary' : ''}" data-adm="${act}" data-id="${k}">${l}</button>`).join('')}</div>`;
+const admShowDialog = html => { $('#sheet').innerHTML = html; $('#modal').classList.remove('hidden'); };
 
+async function admCall(action, params, msg) {
+  pill('saving', 'Saving…');
+  try {
+    await api(action, params);
+    pill('saved', 'Saved');
+    if (msg) toast(msg);
+    await refreshAdmin();
+    if (S.adminTarget) S.adminTarget.name = admLearner().DisplayName;
+    return true;
+  } catch (err) {
+    pill(err.offline ? 'offline' : 'error', err.offline ? 'Offline' : 'Error');
+    toast(err.message);
+    return false;
+  }
+}
+
+/* Session stats: cards attempted, success rate of attempts, and blocks retrieved */
+function sessionStats(sid) {
+  const at = S.data.attempts.filter(a => a.SessionID === sid);
+  const ok = at.filter(a => isT(a.Success)).length;
+  const got = at.reduce((t, a) => t + (Number(a.WordsRetrieved) || 0), 0);
+  const tot = at.reduce((t, a) => t + (Number(a.WordsTotal) || 0), 0);
+  return {at, cards: [...new Set(at.map(a => a.CardID))], rate: at.length ? Math.round(ok / at.length * 100) : 0, got, tot};
+}
+
+/* Kanban-style board: one column per topic, one button per deck */
+function topicGroups() {
+  const names = Object.fromEntries(S.data.topics.map(t => [t.TopicID, t.Name]));
+  const groups = {};
+  S.data.decks.slice().sort(byName).forEach(d => {
+    const k = names[d.TopicID] ? d.TopicID : '';
+    (groups[k] = groups[k] || []).push(d);
+  });
+  return Object.keys(groups)
+    .map(k => ({name: k ? names[k] : 'Unfiled', decks: groups[k]}))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+function topicBoard(action) {
+  const groups = topicGroups();
+  if (!groups.length) return '<p class="muted">No decks yet.</p>';
+  return `<div class="admboard">${groups.map(g => `<div class="kcol">
+      <div class="rowb" style="margin-bottom:6px"><strong style="font-family:'Cormorant Garamond',serif;font-size:20px;color:var(--heading)">${esc(g.name)}</strong><span class="muted small">${g.decks.length}</span></div>
+      ${g.decks.map(d => `<button class="kcard" data-adm="${action}" data-id="${d.DeckID}">
+        <span class="front-sm" style="font-size:18px;display:block">${esc(d.Name)}</span>
+        <span class="muted small block" style="margin-top:4px">${d.count} cards · ${STAGE_TXT[d.stage]}</span></button>`).join('')}
+    </div>`).join('')}</div>`;
+}
+
+/* Q&A panel: question, then the answer blocks (plain, or with ✓/✕ per attempt) */
+function qaPanel(c, attempts) {
+  const q = `<p class="eyebrow">Question</p><h2 style="font-size:30px;margin-bottom:6px">${esc(c ? c.Front : '(deleted card)')}</h2>
+    ${c && c.Note ? `<p class="muted small">${esc(c.Note)}</p>` : ''}`;
+  if (!attempts.length) {
+    return `${q}<p class="eyebrow" style="margin-top:20px">Answer</p>${chipsHtml(c ? parseWordsClient(c.Back) : [], null, {center: true})}`;
+  }
+  const list = attempts.slice().sort((x, y) => Number(x.StartedAt) - Number(y.StartedAt));
+  return q + list.map((a, i) => `<div class="panel" style="margin-top:14px">
+      <p class="eyebrow">Attempt ${i + 1} · ${timeOf(a.StartedAt)}</p>
+      <p class="big-score" style="font-size:30px">${a.WordsRetrieved} of ${a.WordsTotal} blocks</p>
+      <p class="small">${isT(a.Success) ? 'Successful attempt' : 'Not successful'} · ${fmtT(a.TimeSeconds)}${a.timedOut ? ' · time ran out' : ''}</p>
+      ${chipsHtml(attemptWords(a), Array.isArray(a.retrieved) ? a.retrieved : null, {center: true, note: true})}
+    </div>`).join('');
+}
+
+/* ---------- Top-level admin views ---------- */
+function renderAdmin() {
+  const main = $('#main');
+  if (S.view === 'new') { main.innerHTML = viewNewLearner(); return; }
+  if (S.adminTarget) { main.innerHTML = viewLearner(); return; }
+  main.innerHTML = viewLearners();
+}
+
+/* New Learner: three steps, then back to step 1 */
+function viewNewLearner() {
+  const w = ADM.wiz, s = WIZ_STEPS[w.step - 1], last = w.step === WIZ_STEPS.length;
+  return `<h1>New Learner</h1>
+    <p class="muted small" style="margin-bottom:20px">Create a learner account in three steps.</p>
+    <div class="panel" style="max-width:560px">
+      <p class="eyebrow">Step ${w.step} of ${WIZ_STEPS.length} · ${s.title}</p>
+      <label>${s.label}<input id="wizIn" type="${s.type}" value="${esc(w[s.key])}" autocomplete="off"
+        ${s.type === 'password' ? 'inputmode="numeric" maxlength="5"' : ''}></label>
+      <p class="muted small" style="margin-top:8px">${s.hint}</p>
+      <div class="rowb" style="margin-top:18px">
+        ${w.step > 1 ? '<button class="ghost" data-adm="wizBack">Back</button>' : '<span></span>'}
+        <button class="primary" data-adm="${last ? 'wizCreate' : 'wizNext'}">${last ? 'Create Learner' : 'Continue'}</button>
+      </div>
+    </div>`;
+}
+function wizCapture() {
+  const el = $('#wizIn');
+  if (el) ADM.wiz[WIZ_STEPS[ADM.wiz.step - 1].key] = el.value;
+}
+function wizGo(dir) {
+  wizCapture();
+  const w = ADM.wiz, key = WIZ_STEPS[w.step - 1].key;
+  if (dir > 0) {
+    const v = String(w[key]).trim();
+    if (!v) return toast(w.step === 1 ? 'Enter a username.' : 'Enter a display name.');
+    if (w.step === 1 && (S.adminList || []).some(u => String(u.Username).trim().toLowerCase() === v.toLowerCase())) {
+      return toast('That username is taken.');
+    }
+    w[key] = v;
+  }
+  w.step += dir;
+  renderView();
+}
+async function wizCreate() {
+  wizCapture();
+  const w = ADM.wiz;
+  if (!/^\d{5}$/.test(w.password)) return toast('Password must be exactly 5 digits.');
+  const ok = await admCall('adminCreateLearner',
+    {username: w.username.trim(), displayName: (w.displayName || w.username).trim(), password: w.password}, 'Learner created');
+  if (ok) { ADM.wiz = admFresh().wiz; renderView(); }
+}
+
+/* Learners: gallery of names, with a list switch */
+function viewLearners() {
+  if (!S.adminList) return '<p class="muted">Loading learners…</p>';
+  const list = S.adminList.slice().sort((a, b) =>
+    String(a.DisplayName).localeCompare(String(b.DisplayName), undefined, {sensitivity: 'base'}));
+  if (!list.length) return '<h1>Learners</h1><p class="muted">No learners yet. Create one in the New Learner tab.</p>';
+  const mode = ADM.listMode === 'list' ? 'list' : 'gallery';
+  const body = mode === 'list'
+    ? `<div class="list">${list.map(u => `<button class="row-item" data-adm="openLearner" data-id="${u.UserID}"><strong>${esc(u.DisplayName)}</strong></button>`).join('')}</div>`
+    : `<div class="grid">${list.map(u => `<button class="tile" data-adm="openLearner" data-id="${u.UserID}"><span class="tile-name">${esc(u.DisplayName)}</span></button>`).join('')}</div>`;
+  return `<h1 style="margin-bottom:18px">Learners</h1>${admSwitch([['gallery', 'Gallery'], ['list', 'List']], mode, 'listMode')}${body}`;
+}
+
+/* One learner: header, then four tabs */
+function viewLearner() {
+  const top = `<div class="rowb" style="margin-bottom:18px"><button class="ghost" data-adm="backLearners">← Learners</button></div>
+    <h1>${esc(S.adminTarget.name)}</h1>`;
+  if (!S.data) return top + '<p class="muted">Loading…</p>';
+  const body = {activity: actPage, decks: decksPage, progress: progPage, settings: settingsPage}[ADM.tab]();
+  return top + `<div style="margin:18px 0 22px">${admSwitch([['activity', 'Activity'], ['decks', 'Decks'], ['progress', 'Progress'], ['settings', 'Settings']], ADM.tab, 'ltab')}</div>` + body;
+}
+
+/* Shared session drill-down: session summary, then card list, then card results */
+function sessionLevel() {
+  if (!ADM.session) return null;
+  return ADM.sCard ? cardResultPage() : sessionPage();
+}
+function sessionPage() {
+  const s = S.data.sessions.find(x => x.SessionID === ADM.session);
+  if (!s) { ADM.session = null; return '<p class="muted">Session not found.</p>'; }
+  const st = sessionStats(s.SessionID);
+  const rowsHtml = st.cards.map(cid => {
+    const c = cardOf(cid), mine = st.at.filter(a => a.CardID === cid);
+    const ok = mine.every(a => isT(a.Success));
+    const got = mine.reduce((t, a) => t + (Number(a.WordsRetrieved) || 0), 0);
+    const tot = mine.reduce((t, a) => t + (Number(a.WordsTotal) || 0), 0);
+    return `<button class="row-item" data-adm="openSCard" data-id="${cid}">
+      <span><strong>${esc(c ? c.Front : '(deleted card)')}</strong><span class="muted small block">${got} of ${tot} blocks</span></span>
+      <span class="badge ${ok ? 'ok' : ''}">${ok ? 'Success' : 'Not successful'}</span></button>`;
+  }).join('');
+  return `${admHead('backSession', 'Back', deckName(s.DeckID))}
+    <p class="muted small" style="margin:-6px 0 18px">${esc(fmtDay(sDay(s)))} · ${timeOf(s.StartedAt)}</p>
+    <div class="stats">
+      <div class="stat"><div class="k">Cards attempted</div><div class="v">${st.cards.length}</div></div>
+      <div class="stat"><div class="k">Success rate</div><div class="v">${st.rate}%</div></div>
+      <div class="stat"><div class="k">Blocks retrieved</div><div class="v">${st.got} of ${st.tot}</div></div>
+    </div>
+    <h2 class="section">Cards</h2>
+    <div class="list">${rowsHtml || '<p class="muted">No attempts in this session.</p>'}</div>`;
+}
+function cardResultPage() {
+  const c = cardOf(ADM.sCard);
+  const at = S.data.attempts.filter(a => a.SessionID === ADM.session && a.CardID === ADM.sCard);
+  return admBack('backSCard', 'Session') + qaPanel(c, at);
+}
+
+/* Activity: calendar of sessions, then sessions for a day */
+function actPage() {
+  const s = sessionLevel();
+  if (s) return s;
+  if (ADM.day) return dayGallery(ADM.day);
+  return calendarPage();
+}
+function calendarPage() {
+  const mv = ADM.calMonth || nowMonth(), ym = ymOf(mv);
+  const byDay = {};
+  S.data.sessions.forEach(s => { const k = sDay(s); if (k.slice(0, 7) === ym) (byDay[k] = byDay[k] || []).push(s); });
+  const days = new Date(mv.y, mv.m + 1, 0).getDate(), lead = new Date(mv.y, mv.m, 1).getDay();
+  const cells = Array(lead).fill('<div></div>');
+  for (let d = 1; d <= days; d++) {
+    const k = `${ym}-${pad(d)}`, xs = byDay[k] || [];
+    cells.push(`<div class="calday ${xs.length ? 'has' : ''}"><div class="muted small">${d}</div>${xs.length
+      ? `<button class="ghost" data-adm="day" data-id="${k}">${xs.length} session${xs.length === 1 ? '' : 's'}</button>` : ''}</div>`);
+  }
+  const heads = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(w => `<div class="calhead">${w}</div>`).join('');
+  return `<div class="rowb" style="margin-bottom:14px"><button class="ghost" data-adm="calMonth" data-id="-1">←</button>
+      <h2 style="font-size:26px">${monthTitle(mv)}</h2><button class="ghost" data-adm="calMonth" data-id="1">→</button></div>
+    <div class="calgrid">${heads}${cells.join('')}</div>`;
+}
+function dayGallery(day) {
+  const xs = S.data.sessions.filter(s => sDay(s) === day).sort((a, b) => Number(a.StartedAt) - Number(b.StartedAt));
+  const head = admHead('dayBack', 'Calendar', fmtDay(day));
+  if (!xs.length) return head + '<p class="muted">No sessions this day.</p>';
+  return head + `<div class="grid">${xs.map(s => {
+    const st = sessionStats(s.SessionID);
+    return `<button class="tile" data-adm="openSession" data-id="${s.SessionID}">
+      <span class="tile-name">${esc(deckName(s.DeckID))}</span>
+      <span class="muted small">${timeOf(s.StartedAt)} · ${st.cards.length} cards</span>
+      <span class="muted small">${st.rate}% success · ${st.got}/${st.tot} blocks</span></button>`;
+  }).join('')}</div>`;
+}
+
+/* Decks: topic board, then cards of a deck, then one card's answer */
+function decksPage() {
+  if (ADM.deck) return ADM.dCard ? deckCardPage() : deckCardsGallery();
+  return topicBoard('dOpen');
+}
+function deckCardsGallery() {
+  const d = S.data.decks.find(x => x.DeckID === ADM.deck);
+  if (!d) { ADM.deck = null; return topicBoard('dOpen'); }
+  const cs = cardsOfDeck(d.DeckID);
+  return admHead('dBack', 'All decks', d.Name) + (cs.length
+    ? `<div class="grid">${cs.map(c => `<button class="tile" data-adm="dCardOpen" data-id="${c.CardID}">
+        <span class="tile-name">${esc(c.Front)}</span>${levelBadge(c.Level)}
+        <span class="muted small">${c.WordCount} blocks</span></button>`).join('')}</div>`
+    : '<p class="muted">No cards in this deck.</p>');
+}
+function deckCardPage() {
+  const c = cardOf(ADM.dCard);
+  if (!c) { ADM.dCard = null; return deckCardsGallery(); }
+  const d = S.data.decks.find(x => x.DeckID === ADM.deck);
+  return admBack('dCardBack', d ? d.Name : 'Deck') + qaPanel(c, []);
+}
+
+/* Progress: topic board, then level board for a deck, then sessions for a card */
+function progPage() {
+  const s = sessionLevel();
+  if (s) return s;
+  if (ADM.pCard) return cardSessionsList();
+  if (ADM.pDeck) return levelBoardAdm();
+  return topicBoard('pOpen');
+}
+function levelBoardAdm() {
+  const d = S.data.decks.find(x => x.DeckID === ADM.pDeck);
+  if (!d) { ADM.pDeck = null; return topicBoard('pOpen'); }
+  const cs = cardsOfDeck(d.DeckID);
+  const col = l => {
+    const xs = cs.filter(c => +c.Level === l);
+    return `<div class="kcol"><div class="rowb" style="margin-bottom:4px">${levelBadge(l)}<span class="muted small">${xs.length}</span></div>
+      ${xs.map(c => `<button class="kcard" data-adm="pCardOpen" data-id="${c.CardID}">
+        <span class="front-sm" style="font-size:18px;display:block">${esc(c.Front)}</span>
+        <span class="muted small block" style="margin-top:4px">${c.Attempts || 0} attempts</span></button>`).join('')
+      || '<p class="muted small" style="margin-top:10px">No cards</p>'}</div>`;
+  };
+  return admHead('pBack', 'All decks', d.Name) + `<div class="kanban">${[1, 2, 3].map(col).join('')}</div>`;
+}
+function cardSessionsList() {
+  const c = cardOf(ADM.pCard);
+  if (!c) { ADM.pCard = null; return progPage(); }
+  const at = S.data.attempts.filter(a => a.CardID === c.CardID);
+  const sids = [...new Set(at.map(a => a.SessionID))]
+    .map(sid => ({sid, s: S.data.sessions.find(x => x.SessionID === sid)}))
+    .filter(x => x.s)
+    .sort((x, y) => Number(y.s.StartedAt) - Number(x.s.StartedAt));
+  const rowsHtml = sids.map(({sid, s}) => {
+    const mine = at.filter(a => a.SessionID === sid);
+    const ok = mine.filter(a => isT(a.Success)).length;
+    const got = mine.reduce((t, a) => t + (Number(a.WordsRetrieved) || 0), 0);
+    const tot = mine.reduce((t, a) => t + (Number(a.WordsTotal) || 0), 0);
+    return `<button class="row-item" data-adm="openSession" data-id="${sid}">
+      <span><strong>${esc(fmtDay(sDay(s)))}</strong><span class="muted small block">${esc(deckName(s.DeckID))} · ${mine.length} attempt${mine.length === 1 ? '' : 's'} · ${ok} successful</span></span>
+      <span class="meta">${got}/${tot} blocks</span></button>`;
+  }).join('');
+  return admHead('pCardBack', 'Progress', c.Front) + (rowsHtml
+    ? `<div class="list">${rowsHtml}</div>` : '<p class="muted">No practice sessions yet.</p>');
+}
+
+/* Settings: gallery of four actions */
+function settingsPage() {
+  const u = admLearner();
+  const tile = (k, t, sub, danger) => `<button class="tile" data-adm="setting" data-id="${k}">
+    <span class="tile-name" ${danger ? 'style="color:var(--clay)"' : ''}>${t}</span><span class="muted small">${sub}</span></button>`;
+  return `<div class="grid">${tile('display', 'Display name', esc(u.DisplayName))}${tile('username', 'User name', esc(u.Username))}
+    ${tile('password', 'Password', 'Set a new 5-digit password')}${tile('delete', 'Delete user', 'Remove this learner and their data', true)}</div>`;
+}
+function admDialog(kind) {
+  const u = admLearner();
+  if (kind === 'delete') {
+    return admShowDialog(`<div class="rowb"><h2>Delete learner</h2><button class="ghost" data-adm="closeDialog" aria-label="Close">✕</button></div>
+      <p style="margin:16px 0 6px">Are you sure you want to delete this learner?</p>
+      <p class="muted small" style="margin-bottom:22px">This removes their decks, cards, sessions, and attempts.</p>
+      <div class="rowb end"><button data-adm="closeDialog">No</button>
+        <button class="primary" style="background:var(--clay);border-color:var(--clay)" data-adm="confirmDelete">Yes</button></div>`);
+  }
+  const cfg = {
+    display: {title: 'Edit display name', label: 'Display name', value: u.DisplayName, type: 'text'},
+    username: {title: 'Edit user name', label: 'User name', value: u.Username, type: 'text'},
+    password: {title: 'Set a new password', label: 'New 5-digit password', value: '', type: 'password'}
+  }[kind];
+  if (!cfg) return;
+  admShowDialog(`<div class="rowb"><h2>${cfg.title}</h2><button class="ghost" data-adm="closeDialog" aria-label="Close">✕</button></div>
+    <label style="margin-top:14px">${cfg.label}<input id="admIn" type="${cfg.type}" value="${esc(cfg.value)}" autocomplete="off"
+      ${kind === 'password' ? 'inputmode="numeric" maxlength="5"' : ''}></label>
+    <div class="rowb end" style="margin-top:20px"><button class="ghost" data-adm="closeDialog">Cancel</button>
+      <button class="primary" data-adm="saveEdit" data-id="${kind}">Save</button></div>`);
+}
+async function admSaveEdit(kind) {
+  const raw = $('#admIn').value, id = S.adminTarget.id;
+  let ok;
+  if (kind === 'password') {
+    if (!/^\d{5}$/.test(raw)) return toast('Password must be exactly 5 digits.');
+    ok = await admCall('adminResetPassword', {userId: id, password: raw}, 'Password updated');
+  } else {
+    const v = raw.trim();
+    if (!v) return toast(kind === 'display' ? 'Display name is required.' : 'User name is required.');
+    ok = await admCall('adminUpdateProfile', kind === 'display' ? {userId: id, displayName: v} : {userId: id, username: v}, 'Saved');
+  }
+  if (ok) { closeModal(); renderView(); }
+}
+async function admDelete() {
+  const ok = await admCall('adminDeleteLearner', {userId: S.adminTarget.id}, 'Learner deleted');
+  if (!ok) return;
+  closeModal();
+  S.adminTarget = null; S.data = null; admSubReset();
+  renderView();
+}
+
+/* One click handler for every admin control */
+async function admClick(e) {
+  const el = e.target.closest('[data-adm]'), a = el.dataset.adm, id = el.dataset.id;
+  const go = () => renderView();
+  switch (a) {
+    case 'listMode': ADM.listMode = id; return go();
+    case 'openLearner': {
+      const u = (S.adminList || []).find(x => x.UserID === id);
+      S.adminTarget = {id, name: u ? u.DisplayName : ''};
+      admSubReset();
+      try { await load(); } catch (err) { S.adminTarget = null; return toast(err.message); }
+      return go();
+    }
+    case 'backLearners':
+      S.adminTarget = null; S.data = null; admSubReset();
+      try { await refreshAdmin(); } catch (err) { toast(err.message); }
+      return go();
+    case 'ltab': admSubReset(); ADM.tab = id; return go();
+    case 'calMonth': ADM.calMonth = shiftMonth(ADM.calMonth || nowMonth(), Number(id)); ADM.day = null; return go();
+    case 'day': Object.assign(ADM, {day: id, session: null, sCard: null}); return go();
+    case 'dayBack': Object.assign(ADM, {day: null, session: null, sCard: null}); return go();
+    case 'openSession': Object.assign(ADM, {session: id, sCard: null}); return go();
+    case 'backSession': Object.assign(ADM, {session: null, sCard: null}); return go();
+    case 'openSCard': ADM.sCard = id; return go();
+    case 'backSCard': ADM.sCard = null; return go();
+    case 'dOpen': Object.assign(ADM, {deck: id, dCard: null}); return go();
+    case 'dBack': Object.assign(ADM, {deck: null, dCard: null}); return go();
+    case 'dCardOpen': ADM.dCard = id; return go();
+    case 'dCardBack': ADM.dCard = null; return go();
+    case 'pOpen': Object.assign(ADM, {pDeck: id, pCard: null, session: null, sCard: null}); return go();
+    case 'pBack': Object.assign(ADM, {pDeck: null, pCard: null, session: null, sCard: null}); return go();
+    case 'pCardOpen': Object.assign(ADM, {pCard: id, session: null, sCard: null}); return go();
+    case 'pCardBack': Object.assign(ADM, {pCard: null, session: null, sCard: null}); return go();
+    case 'setting': return admDialog(id);
+    case 'closeDialog': return closeModal();
+    case 'saveEdit': return admSaveEdit(id);
+    case 'confirmDelete': return admDelete();
+    case 'wizNext': return wizGo(1);
+    case 'wizBack': return wizGo(-1);
+    case 'wizCreate': return wizCreate();
+  }
+}
+
+/* ---------- Boot ---------- */
 /* ---------- Boot ---------- */
 (function boot() {
   $('#apiUrl').value = localStorage.getItem(LS.api) || DEFAULT_API;
