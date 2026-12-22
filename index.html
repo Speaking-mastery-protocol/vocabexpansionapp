@@ -187,6 +187,9 @@ button.kcard{display:block;width:100%;text-align:left;margin-top:10px;padding:12
 .dcard{background:var(--dark);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-top:10px;cursor:grab}
 .dcard select{font-size:13px;min-height:36px;padding:6px 8px;margin-top:8px}
 .admboard{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px;align-items:start}
+.kcol-topic{display:flex;flex-direction:column}
+.kadd{display:flex;justify-content:center;margin-top:auto;padding-top:12px}
+.kadd button{width:44px;min-height:44px;padding:0;font-size:22px;line-height:1}
   /* Loading gear */
 #loader{position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:rgba(27,36,19,.78);backdrop-filter:blur(2px)}
 #loader.hidden{display:none}
@@ -385,7 +388,7 @@ async function enter() {
   $('#who').textContent = S.name + (isAdmin() ? ' · admin' : '');
     const tabs = isAdmin()
     ? [['new', 'New Learner'], ['learners', 'Learners']]
-    : [['practice', 'Practice'], ['decks', 'Decks'], ['history', 'History'], ['progress', 'Progress']];
+    : [['practice', 'Practice'], ['decks', 'Decks'], ['activity', 'Activity'], ['progress', 'Progress']];
   $('#nav').innerHTML = tabs.map(([v, l]) => `<button data-view="${v}">${l}</button>`).join('');
    S.view = isAdmin() ? 'learners' : 'practice';
   ADM = admFresh();
@@ -452,7 +455,7 @@ function renderView() {
   if (isAdmin()) return renderAdmin();
   const main = $('#main');
   if (!S.data) { main.innerHTML = '<p class="muted">Loading…</p>'; return; }
-  const views = {practice: viewPractice, decks: viewDecks, history: viewHistory, progress: viewProgress};
+  const views = {practice: viewPractice, decks: viewDecks, activity: viewActivity, progress: viewProgress};
   main.innerHTML = views[S.view]();
 }
 
@@ -520,42 +523,30 @@ function topicBoardL() {
   if (orphans.length) cols.push({id: '', name: 'Unfiled', decks: orphans});
   if (!cols.length) return '';
   const head = `font-family:'Cormorant Garamond',serif;font-size:20px;color:var(--heading)`;
-  return `<div class="admboard">${cols.map(g => `<div class="kcol">
+  return `<div class="admboard">${cols.map(g => `<div class="kcol kcol-topic">
       <div class="rowb" style="margin-bottom:6px">
         ${g.id ? `<button class="ghost" data-topic="${g.id}" style="${head}">${esc(g.name)}</button>` : `<strong style="${head}">${esc(g.name)}</strong>`}
         <span class="muted small">${g.decks.length}</span></div>
       ${g.decks.map(d => `<button class="kcard" data-deck="${d.DeckID}">
         <span class="front-sm" style="font-size:18px;display:block">${esc(d.Name)}</span>
         <span class="muted small block" style="margin-top:4px">${d.count} cards · ${STAGE_TXT[d.stage]}</span></button>`).join('')}
+      ${g.id ? `<div class="kadd"><button class="ghost" data-act="newDeckIn" data-id="${g.id}" title="New deck in ${esc(g.name)}" aria-label="New deck in ${esc(g.name)}">+</button></div>` : ''}
     </div>`).join('')}</div>`;
 }
 function viewDecks() {
   if (S.boardFrom) return boardView();
   if (S.deckFor) return deckPage();
   if (S.topicFor) return topicPage();
-  if (S.showAll) return allDecksView();
   const newTopicForm = S.newTopic ? `<form class="panel" data-form="topic">
       <label>Topic name<input name="name" required autofocus></label>
       <div class="rowb" style="margin-top:12px"><button class="primary" type="submit">Create topic</button>
       <button type="button" class="ghost" data-act="cancelNewTopic">Cancel</button></div></form>` : '';
   const empty = !topicList().length ? '<p class="muted" style="margin-top:14px">No topics yet.</p>' : '';
   return `<h1>Decks</h1>
-    <p class="muted small" style="margin-bottom:20px">Click a deck to open it. Click a topic name to add a deck to that topic.</p>
+    <p class="muted small" style="margin-bottom:20px">Click a deck to open it. Use the + at the bottom of a topic to add a deck to that topic.</p>
     ${newTopicForm}
-    <div class="rowb" style="margin-bottom:14px"><span></span><button data-act="newTopic">+ New topic</button></div>
-    ${topicBoardL()}${empty}
-    <div class="rowb" style="margin-top:28px"><h2 class="section" style="margin:0">All decks</h2>
-      <button data-act="showAll">Show all decks</button></div>`;
-}
-
-function allDecksView() {
-  const decks = S.data.decks.slice().sort(byName);
-  const bar = `<div class="rowb" style="margin-bottom:18px"><button class="ghost" data-act="hideAll">← Topics</button></div>`;
-  const head = `<h1>All decks</h1><p class="muted small" style="margin-bottom:20px">${decks.length} deck${decks.length === 1 ? '' : 's'}</p>`;
-  if (!decks.length) return bar + head + '<p class="muted">No decks yet.</p>';
-  const groups = ['stage1', 'stage2', 'mastered', 'empty'].map(k => [k, decks.filter(x => x.stage === k)]).filter(([, xs]) => xs.length);
-  return bar + head + groups.map(([k, xs]) => `<h2 class="section">${STAGE_TXT[k]}</h2><div class="grid">${xs.map(x => `<button class="tile" data-deck="${x.DeckID}">
-    <span class="tile-name">${esc(x.Name)}</span><span class="muted small">${esc(topicName(x.TopicID))} · ${x.count} cards</span></button>`).join('')}</div>`).join('');
+    <div class="rowb" style="margin-bottom:14px"><button data-act="newTopic">+ New topic</button><span></span></div>
+    ${topicBoardL()}${empty}`;
 }
 
 function topicPage() {
@@ -785,10 +776,9 @@ function histCard() {
   return backRow('hCardBack', d.Name, c.Front) + listOrCal(list, {link: false});
 }
 
-function viewHistory() {
-  const tabs = btnRow([['deck', 'Decks'], ['card', 'Cards']], S.hTab === 'card' ? 'card' : 'deck', 'hTab');
-  const body = S.hTab === 'card' ? histCard() : histDeck();
-  return tabs + body;
+/* Activity (learner): same calendar > day > session > card flow as the admin */
+function viewActivity() {
+  return '<h1 style="margin-bottom:18px">Activity</h1>' + actPage();
 }
   
 /* Progress */
@@ -1129,7 +1119,7 @@ document.addEventListener('click', async e => {
   const nav = e.target.closest('[data-view]');
   if (nav) {
     admSubReset();
-    if (nav.dataset.view === 'decks') { S.deckFor = null; S.topicFor = null; S.newTopic = false; S.newDeck = false; S.showAll = false; S.boardFrom = null; }
+    if (nav.dataset.view === 'decks') { S.deckFor = null; S.topicFor = null; S.newTopic = false; S.newDeck = false; S.boardFrom = null; }
     if (nav.dataset.view !== 'practice') S.pick = false;
     if (isAdmin()) { S.adminTarget = null; S.data = null; }
     return show(nav.dataset.view);
@@ -1153,15 +1143,13 @@ document.addEventListener('click', async e => {
     case 'hCardDeckBack': S.hCardDeck = null; S.hCard = null; S.hDay = null; return renderView();
     case 'hCardPick': S.hCard = b.dataset.id; S.hView = 'list'; S.hDay = null; return renderView();
     case 'hCardBack': S.hCard = null; S.hDay = null; return renderView();
-    case 'showAll': S.showAll = true; S.allView = S.allView || 'list'; return renderView();
-    case 'hideAll': S.showAll = false; return renderView();
-    case 'allView': S.allView = b.dataset.id; return renderView();
     case 'showPick': S.pick = true; return renderView();
     case 'hidePick': S.pick = false; return renderView();
     case 'newTopic': S.newTopic = true; return renderView();
     case 'cancelNewTopic': S.newTopic = false; return renderView();
     case 'backTopics': S.topicFor = null; S.newDeck = false; return renderView();
     case 'newDeck': S.newDeck = true; return renderView();
+    case 'newDeckIn': S.topicFor = b.dataset.id; S.newDeck = true; return renderView();
     case 'cancelNewDeck': S.newDeck = false; return renderView();
     case 'backDeck': S.deckFor = null; return renderView();
     case 'openDeck': return write('openDeck', {deckId: b.dataset.id}, 'Deck opened');
@@ -1458,24 +1446,57 @@ function sessionPage() {
   const s = S.data.sessions.find(x => x.SessionID === ADM.session);
   if (!s) { ADM.session = null; return '<p class="muted">Session not found.</p>'; }
   const st = sessionStats(s.SessionID);
-  const rowsHtml = st.cards.map(cid => {
-    const c = cardOf(cid), mine = st.at.filter(a => a.CardID === cid);
-    const ok = mine.every(a => isT(a.Success));
-    const got = mine.reduce((t, a) => t + (Number(a.WordsRetrieved) || 0), 0);
-    const tot = mine.reduce((t, a) => t + (Number(a.WordsTotal) || 0), 0);
-    return `<button class="row-item" data-adm="openSCard" data-id="${cid}">
-      <span><strong>${esc(c ? c.Front : '(deleted card)')}</strong><span class="muted small block">${got} of ${tot} blocks</span></span>
-      <span class="badge ${ok ? 'ok' : ''}">${ok ? 'Success' : 'Not successful'}</span></button>`;
-  }).join('');
-  return `${admHead('backSession', 'Back', deckName(s.DeckID))}
-    <p class="muted small" style="margin:-6px 0 18px">${esc(fmtDay(sDay(s)))} · ${timeOf(s.StartedAt)}</p>
+  const cut = isT(s.Partial);
+  const head = `${admHead('backSession', 'Back', deckName(s.DeckID))}
+    <p class="muted small" style="margin:-6px 0 18px">${esc(fmtDay(sDay(s)))} · ${timeOf(s.StartedAt)}${cut ? ' · Stopped early' : ''}</p>
     <div class="stats">
       <div class="stat"><div class="k">Cards attempted</div><div class="v">${st.cards.length}</div></div>
       <div class="stat"><div class="k">Success rate</div><div class="v">${st.rate}%</div></div>
       <div class="stat"><div class="k">Blocks retrieved</div><div class="v">${st.got} of ${st.tot}</div></div>
-    </div>
-    <h2 class="section">Cards</h2>
-    <div class="list">${rowsHtml || '<p class="muted">No attempts in this session.</p>'}</div>`;
+    </div>`;
+  if (cut) return head + sessionBoard(s, st);
+  if (!st.cards.length) return head + '<p class="muted">No attempts in this session.</p>';
+  return head + `<h2 class="section">Cards attempted</h2><div class="grid">${st.cards.map(cid => sessionCardTile(cid, st)).join('')}</div>`;
+}
+
+/* Gallery tile for one card in a session */
+function sessionCardTile(cid, st) {
+  const c = cardOf(cid), mine = st.at.filter(a => a.CardID === cid);
+  const ok = mine.every(a => isT(a.Success));
+  const got = mine.reduce((t, a) => t + (Number(a.WordsRetrieved) || 0), 0);
+  const tot = mine.reduce((t, a) => t + (Number(a.WordsTotal) || 0), 0);
+  return `<button class="tile" data-adm="openSCard" data-id="${cid}">
+    <span class="tile-name">${esc(c ? c.Front : '(deleted card)')}</span>
+    <span class="badge ${ok ? 'ok' : ''}">${ok ? 'Success' : 'Not successful'}</span>
+    <span class="muted small">${got} of ${tot} blocks</span></button>`;
+}
+
+/* Cut-short session: Kanban with cards attempted and cards not attempted */
+function sessionBoard(s, st) {
+  const blocks = cid => {
+    const mine = st.at.filter(a => a.CardID === cid);
+    const got = mine.reduce((t, a) => t + (Number(a.WordsRetrieved) || 0), 0);
+    const tot = mine.reduce((t, a) => t + (Number(a.WordsTotal) || 0), 0);
+    return `${got} of ${tot} blocks`;
+  };
+  const attempted = st.cards.map(cid => {
+    const c = cardOf(cid);
+    return `<button class="kcard" data-adm="openSCard" data-id="${cid}">
+      <span class="front-sm" style="font-size:18px;display:block">${esc(c ? c.Front : '(deleted card)')}</span>
+      <span class="muted small block" style="margin-top:4px">${blocks(cid)}</span></button>`;
+  }).join('');
+  const notDone = cardsOfDeck(s.DeckID).filter(c => !st.cards.includes(c.CardID));
+  const missed = notDone.map(c => `<div class="dcard" style="cursor:default">
+      <span class="front-sm" style="font-size:18px;display:block">${esc(c.Front)}</span>
+      <span class="muted small block" style="margin-top:4px">Not reached</span></div>`).join('');
+  const col = (title, n, inner) => `<div class="kcol"><div class="rowb" style="margin-bottom:6px">
+      <strong style="font-family:'Cormorant Garamond',serif;font-size:20px;color:var(--heading)">${title}</strong>
+      <span class="muted small">${n}</span></div>${inner || '<p class="muted small">None</p>'}</div>`;
+  return `<h2 class="section">Session board</h2>
+    <div class="kanban" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+      ${col('Attempted', st.cards.length, attempted)}
+      ${col('Not attempted', notDone.length, missed)}
+    </div>`;
 }
 function cardResultPage() {
   const c = cardOf(ADM.sCard);
