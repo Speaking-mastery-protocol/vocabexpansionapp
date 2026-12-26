@@ -289,7 +289,7 @@ const isT = v => v === true || String(v).toUpperCase() === 'TRUE';
 /* One answer box per line. Must match parseWords in Code.gs. */
 const parseWordsClient = text => String(text || '').split(/\r?\n/).map(s => s.trim()).filter(Boolean);
 const byName = (a, b) => String(a.Name).localeCompare(String(b.Name), undefined, {sensitivity: 'base'});
-const STAGE_TXT = {stage1: 'Stage 1', stage2: 'Stage 2', mastered: 'Mastered', empty: 'No cards'};
+const STAGE_TXT = {stage1: 'Level 1', stage2: 'Level 2', mastered: 'Level 3', empty: 'No cards'};
 const LEVEL_NAME = {1: 'Build', 2: 'Speed', 3: 'Maintenance'};
 const LS = {api: 'vet.api', token: 'vet.token', role: 'vet.role', name: 'vet.name', queue: 'vet.queue'};
 const ICON_PATHS = {
@@ -300,7 +300,7 @@ const ICON_PATHS = {
 const svg = k => `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON_PATHS[k]}</svg>`;
 const freshState = () => ({role: '', name: '', data: null, view: 'practice', adminTarget: null, adminList: null, activity: null,
   run: null, pick: false, topicFor: null, deckFor: null, newTopic: false, newDeck: false, progDeck: null,
-  modal: null, sessCount: 7, loginRole: 'learner', boardFrom: null});
+  modal: null, loginRole: 'learner', boardFrom: null});
 let S = freshState();
 const isAdmin = () => S.role === 'admin';
 
@@ -475,8 +475,8 @@ function renderView() {
 
 function viewPractice() {
   const used = S.data.attemptedToday || {};
-  const canStart = x => x.open && !used[x.DeckID] && x.count > 0;
-  const canOpenHere = x => !x.open && x.Name !== LOST && x.count > 0 && !used[x.DeckID] && openCount() < MAX_OPEN;
+  const canStart = x => x.practisable && x.count > 0 && !used[x.DeckID];
+  const canOpenHere = x => x.canOpen && !used[x.DeckID];
   if (!S.pick) {
     return `<div class="hero">
         <p class="eyebrow">Today</p>
@@ -508,8 +508,6 @@ function viewPractice() {
       <div><p class="eyebrow">Choose a deck</p><h2>Practice session</h2></div>
       <button class="ghost" data-act="hidePick">Back</button>
     </div>
-    <label class="inline-field">Cards per session<input id="sessCount" type="number" min="1" max="30" value="${S.sessCount}"></label>
-    <p class="muted small" style="margin-bottom:20px">Recommended: 7. Level 3 cards are added on top.</p>
     ${tiles ? `<div class="grid">${tiles}</div>` : '<p class="muted">No decks yet. Create one in the Decks tab.</p>'}`;
 }
 
@@ -517,7 +515,7 @@ function viewPractice() {
 const LOST = 'Lost Cards';
 
 function cardTile(c) {
-  const extra = +c.Level === 1 ? `${c.Streak || 0} of 2 successes` : `goal ${+c.GoalSeconds > 0 ? c.GoalSeconds + 's' : 'not set'}`;
+  const extra = +c.Level < 3 ? `${c.Streak || 0} of 2 successes` : `goal ${+c.GoalSeconds > 0 ? c.GoalSeconds + 's' : 'not set'}`;
   return `<div class="tile">
     <span class="tile-name">${esc(c.Front)}</span>
     ${levelBadge(c.Level)}
@@ -593,17 +591,15 @@ function deckPage() {
   const topic = S.topicFor ? topicList().find(t => t.TopicID === S.topicFor) : null;
   const backLabel = topic ? `← ${esc(topic.Name)}` : '← All decks';
   const status = x.open ? 'Open' : (x.reason ? esc(x.reason) : STAGE_TXT[x.stage]);
-  const openBtn = !ro && !x.open && x.Name !== LOST && x.count > 0 && openCount() < MAX_OPEN
+  const openBtn = !ro && x.canOpen
     ? `<button class="primary" data-act="openDeck" data-id="${x.DeckID}">Open deck</button>` : '';
   const addBtn = ro ? '' : `<button data-act="newCard">Add card</button>`;
   const delBtn = ro || x.Name === LOST ? '' : `<button class="ghost" data-act="delDeck" data-id="${x.DeckID}">Delete deck</button>`;
   const fab = ro ? '' : `<button class="primary lg fab" data-act="openBoard">Add to a deck</button>`;
-  const warn = cards.length > 7 ? `<p class="info">Recommended: 7 cards per session. This deck has ${cards.length}.</p>` : '';
   return `<div class="rowb" style="margin-bottom:18px"><button class="ghost" data-act="backDeck">${backLabel}</button>
       <div class="row">${openBtn}${addBtn}${delBtn}</div></div>
     <h1>${esc(x.Name)}</h1>
     <p class="muted small" style="margin-bottom:20px">${esc(STAGE_TXT[x.stage])} · ${cards.length} card${cards.length === 1 ? '' : 's'} · ${status}</p>
-    ${warn}
     ${cards.length ? `<div class="grid">${cards.map(cardTile).join('')}</div>` : '<p class="muted">No cards yet. Add your first card.</p>'}
     ${fab}`;
 }
@@ -785,9 +781,9 @@ function progressModal(c) {
       <div class="stat"><div class="k">Attempts</div><div class="v">${at.length}</div></div>
       <div class="stat"><div class="k">Success</div><div class="v">${rate}</div></div>
       <div class="stat"><div class="k">Best time</div><div class="v">${best}</div></div>
-      <div class="stat"><div class="k">${+c.Level === 1 ? 'Streak' : 'Goal'}</div><div class="v">${+c.Level === 1 ? `${c.Streak || 0}/2` : (+c.GoalSeconds > 0 ? c.GoalSeconds + 's' : '—')}</div></div>
+      <div class="stat"><div class="k">${+c.Level < 3 ? 'Streak' : 'Goal'}</div><div class="v">${+c.Level < 3 ? `${c.Streak || 0}/2` : (+c.GoalSeconds > 0 ? c.GoalSeconds + 's' : '—')}</div></div>
     </div>
-    ${+c.Level === 1 ? '<p class="muted small">Two successful attempts in a row move this card to Level 2.</p>' : ''}
+    ${+c.Level < 3 ? `<p class="muted small">Two successful attempts in a row move this card to Level ${+c.Level + 1}.</p>` : ''}
     ${goalForm}
     <h3 style="margin:22px 0 6px">Recent attempts</h3>
     ${at.slice(0, 10).map(a => attemptRow(a, {showDeck: false, link: false})).join('') || '<p class="muted small">No attempts yet.</p>'}`;
@@ -795,11 +791,9 @@ function progressModal(c) {
 
 /* ---------- Practice runner ---------- */
 async function startRun(deckId) {
-  const count = clampInt($('#sessCount')?.value, 1, 30, 7);
-  S.sessCount = count;
   pill('saving', 'Starting…');
   try {
-    const r = await api('startSession', {deckId, count, localDate: todayLocal()});
+    const r = await api('startSession', {deckId, localDate: todayLocal()});
     pill('saved', 'Saved');
     S.run = {sessionId: r.sessionId, dayNumber: r.dayNumber, items: r.items, idx: 0, phase: '', results: [],
       timers: [], clock: null, marks: [], elapsed: 0, startTs: 0, saving: false, partial: false, lastResult: null};
@@ -889,7 +883,7 @@ function drawRun() {
         <button class="primary" id="goalBtn">Set goal and continue</button></div>`; break;
     case 'ready':
       body = `${front}<p class="muted">${limitTxt}. When you are set, the countdown starts.</p>
-        <button class="primary block lg block-btn" id="readyBtn">When Ready · Space</button>`; break;
+        <button class="primary block lg block-btn" id="readyBtn">When Ready</button>`; break;
     case 'read':
       body = `${front}<p class="cue">READ THE QUESTION ALOUD. STARTING IN</p><div class="count" id="cnt">4</div>`; break;
     case 'readback':
@@ -898,7 +892,7 @@ function drawRun() {
     case 'answer':
       body = `${front}<div class="clock" id="clock">0.0s</div>
         <p class="muted small">${limitTxt}. Say the answer out loud.</p>
-        <button class="primary block lg block-btn" id="stopBtn">I've said it · Space</button>`; break;
+        <button class="primary block lg block-btn" id="stopBtn">I've said it</button>`; break;
     case 'flip': {
       const all = r.marks.every(m => m !== null);
       const cue = r.timedOut ? 'TIME RAN OUT. CLICK ON ALL THE WORDS YOU RETRIEVED.' : "CLICK ON ALL THE WORDS YOU'VE SUCCESSFULLY RETRIEVED.";
@@ -908,8 +902,8 @@ function drawRun() {
           return `<button class="word ${st}" data-w="${i}" aria-pressed="${st === 'r'}">${esc(w.text)}<span class="mark">${st === 'r' ? '✓' : st === 'm' ? '✕' : ''}</span></button>`;
         }).join('')}</div>
         <div class="rowb center" style="margin-bottom:10px"><button id="allBtn">Mark all retrieved</button></div>
-        <p class="muted small">Time ${fmtT(r.elapsed)} · Keys 1 and 0 mark the next word</p>
-        <button class="primary block lg block-btn" id="saveBtn" ${all ? '' : 'disabled'}>Save attempt · Enter</button>`; break;
+        <p class="muted small">Time ${fmtT(r.elapsed)}</p>
+        <button class="primary block lg block-btn" id="saveBtn" ${all ? '' : 'disabled'}>Save attempt</button>`; break;
     }
     case 'saving':
       body = `${front}<p class="muted">Saving…</p>`; break;
@@ -925,14 +919,14 @@ function resultHtml() {
   if (a.promoted && a.levelBefore === 1) note = '<p class="badge l2" style="margin:12px 0">Level 1 complete</p><p class="muted small">Next time this card appears, set a time goal for Level 2.</p>';
   else if (a.promoted && a.levelBefore === 2) note = '<p class="badge l3" style="margin:12px 0">Moved to Level 3</p>';
   else if (a.dropped) note = '<p class="badge l1" style="margin:12px 0">Moved back to Level 2</p>';
-  else if (a.levelBefore === 1 && a.streak != null) note = `<p class="muted small">Streak: ${a.streak} of 2 successful attempts</p>`;
+  else if (a.levelBefore < 3 && a.streak != null) note = `<p class="muted small">Streak: ${a.streak} of 2 successful attempts</p>`;
   return `<p class="eyebrow">Result</p>
     <div class="big-score">${a.retrieved} of ${a.total} words</div>
     <p>${a.success ? 'Successful attempt' : 'Not successful'} · ${fmtT(a.time)}${a.limit ? ` (limit ${a.limit}s)` : ''}</p>
     ${note}
     <h3 class="prompt" style="font-size:22px;margin-top:14px">${esc(it.front)}</h3>
     <div class="words">${it.words.map((w, i) => `<span class="word ${r.marks[i] ? 'r' : 'm'}">${esc(w.text)}</span>`).join('')}</div>
-    <button class="primary block lg block-btn" id="nextBtn">${last ? 'See summary' : 'Show Next Card · Enter'}</button>`;
+    <button class="primary block lg block-btn" id="nextBtn">${last ? 'See summary' : 'Show Next Card'}</button>`;
 }
 
 function summaryHtml() {
@@ -1038,7 +1032,11 @@ function runClick(e) {
     }
     return;
   }
-  if (t.dataset.w !== undefined) { const i = +t.dataset.w; r.marks[i] = r.marks[i] === true ? false : true; drawRun(); }
+  if (t.dataset.w !== undefined) {
+    const i = +t.dataset.w;
+    r.marks[i] = r.marks[i] === null ? false : r.marks[i] === false ? true : false; // 1 = ✕, 2 = ✓, 3 = ✕
+    drawRun();
+  }
 }
 
 /* ---------- Global events ---------- */
@@ -1068,10 +1066,10 @@ document.addEventListener('click', async e => {
     case 'cancelNewTopic': S.newTopic = false; return renderView();
     case 'backTopics': S.topicFor = null; S.newDeck = false; return renderView();
     case 'newDeck':
-      if (!canCreateDeck()) return toast(DECK_LIMIT_MSG);
+      if (!canCreateDeck()) return showDeckLimit();
       S.newDeck = true; return renderView();
     case 'newDeckIn':
-      if (!canCreateDeck()) return toast(DECK_LIMIT_MSG);
+      if (!canCreateDeck()) return showDeckLimit();
       S.topicFor = b.dataset.id; S.newDeck = true; return renderView();
     case 'cancelNewDeck': S.newDeck = false; return renderView();
     case 'backDeck': S.deckFor = null; return renderView();
@@ -1111,7 +1109,7 @@ document.addEventListener('submit', async e => {
     return;
   }
   if (kind === 'deck') {
-    if (!canCreateDeck()) { S.newDeck = false; renderView(); return toast(DECK_LIMIT_MSG); }
+    if (!canCreateDeck()) { S.newDeck = false; renderView(); return showDeckLimit(); }
     const ok = await write('saveDeck', {name: v.name, topicId: v.topicId}, 'Deck created');
     if (ok) { S.newDeck = false; renderView(); }
     return;
@@ -1130,7 +1128,6 @@ document.addEventListener('submit', async e => {
 });
 document.addEventListener('input', e => {
   if (e.target.closest && e.target.closest('#cardForm')) updatePreview();
-  if (e.target.id === 'sessCount') S.sessCount = clampInt(e.target.value, 1, 30, 7);
 });
 
 document.addEventListener('change', e => {
@@ -1162,24 +1159,7 @@ document.addEventListener('change', e => {
   if (e.target.dataset && e.target.dataset.moveCard !== undefined) moveCard(e.target.dataset.moveCard, e.target.value);
 });
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape' && !$('#modal').classList.contains('hidden')) { closeModal(); return; }
-  const r = S.run;
-  if (!r || (e.target.matches && e.target.matches('input,textarea,select'))) return;
-  if (e.key === ' ') {
-    e.preventDefault();
-    if (r.phase === 'ready') { r.armed = true; setPhase('read'); }
-    else if (r.phase === 'answer') stopAnswer();
-  } else if (e.key === 'Enter') {
-    e.preventDefault();
-    if (r.phase === 'ready') { r.armed = true; setPhase('read'); }
-    else if (r.phase === 'goal') setGoalRun();
-    else if (r.phase === 'answer') stopAnswer();
-    else if (r.phase === 'flip' && r.marks.every(m => m !== null)) submitAttempt();
-    else if (r.phase === 'result') nextCard();
-  } else if ((e.key === '1' || e.key === '0') && r.phase === 'flip') {
-    const i = r.marks.indexOf(null);
-    if (i >= 0) { r.marks[i] = e.key === '1'; drawRun(); }
-  }
+  if (e.key === 'Escape' && !$('#modal').classList.contains('hidden')) closeModal();
 });
 /* ===================== ADMIN CONSOLE ===================== */
 const admFresh = () => ({
@@ -1370,7 +1350,7 @@ function sessionPage() {
   const s = S.data.sessions.find(x => x.SessionID === ADM.session);
   if (!s) { ADM.session = null; return '<p class="muted">Session not found.</p>'; }
   const st = sessionStats(s.SessionID);
-  const cut = isT(s.Partial);
+  const cut = s.Status === 'Incomplete';
   const head = `${admHead('backSession', 'Back', deckName(s.DeckID))}
     <p class="muted small" style="margin:-6px 0 18px">${esc(fmtDay(sDay(s)))} · ${timeOf(s.StartedAt)}${cut ? ' · Stopped early' : ''}</p>
     <div class="stats">
@@ -1653,206 +1633,347 @@ function checkPromotions() {
     .map(d => `Congrats! ${d.Name} deck is now level ${PROMO_LEVEL[d.stage]}! You can now open a new level 1 deck.`);
   if (msgs.length) showPromo(msgs);
 }
-/* ---------- Rules tab ---------- */
-const RULES_CSS = `
-.rl-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;margin-top:24px}
-.rl-card{background:#28351B;border:2px solid #D4AF61;border-radius:16px;padding:16px 18px;color:#F5F3EA;font-family:Montserrat,sans-serif}
-.rl-card[open]{grid-column:1/-1;background:#1B2413}
-.rl-card summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:14px}
-.rl-card summary::-webkit-details-marker{display:none}
-.rl-num{font-family:'Cormorant Garamond',serif;font-size:34px;color:#D4AF61;min-width:28px;line-height:1}
-.rl-title{display:block;font-family:'Cormorant Garamond',serif;font-size:24px;font-weight:600;color:#F5F3EA}
-.rl-short{display:block;font-size:13px;color:#D9D6C8;margin-top:4px;line-height:1.45}
-.rl-body{margin-top:18px}
-.rl-body ul{padding-left:18px;margin:0 0 18px;font-size:14px;line-height:1.6;color:#D9D6C8}
-.rl-banner{background:linear-gradient(#2A3519,#1B2413);border:2px solid #D4AF61;border-radius:18px;padding:18px 22px;text-align:center;box-shadow:inset 0 0 0 3px #1B2413,inset 0 0 0 4px #B08945}
-.rl-banner h3{margin:0;font-family:'Cormorant Garamond',serif;font-size:32px;font-weight:600;color:#F5F3EA}
-.rl-banner p{margin:8px 0 0;font-size:14px;color:#E6D6B8;line-height:1.5}
-.rl-banner b{color:#D4AF61;font-weight:600}
-.rl-stage{background:linear-gradient(#2A3519,#1B2413);border:2px solid #D4AF61;border-radius:18px;padding:18px;margin-top:16px;color:#F5F3EA}
-.rl-split{display:grid;grid-template-columns:minmax(220px,1fr) minmax(0,2fr);gap:16px;margin-top:16px}
-.rl-steps{display:flex;flex-wrap:wrap;align-items:stretch;gap:12px;margin-top:16px}
-.rl-steps>.rl-stage{flex:1 1 220px;margin-top:0;position:relative;padding-top:26px}
-.rl-tab{position:absolute;top:-14px;left:50%;transform:translateX(-50%);background:#1B2413;border:2px solid #D4AF61;border-radius:999px;padding:2px 16px;font-family:'Cormorant Garamond',serif;font-size:18px;font-weight:600;color:#D4AF61;white-space:nowrap}
-.rl-arrow{align-self:center;font-size:28px;color:#D4AF61;font-weight:700}
-.rl-cap{margin:0 0 12px;font-size:14px;line-height:1.5;color:#F5F3EA;text-align:center}
-.rl-cap b{color:#D4AF61;font-weight:600}
-.rl-verdicts{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px;margin-top:16px}
-.rl-verdict{border:2px solid #8BC34A;border-radius:18px;padding:16px;background:#1B2413}
-.rl-verdict.no{border-color:#B3261E}
-.rl-badge{display:flex;align-items:center;justify-content:center;gap:10px;font-family:'Cormorant Garamond',serif;font-size:22px;font-weight:600;color:#F5F3EA;margin-bottom:12px}
-.rl-circle{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:50%;border:3px solid #8BC34A;color:#8BC34A;font-family:Montserrat,sans-serif;font-size:15px;font-weight:700}
-.rl-verdict.no .rl-circle{border-color:#E53935;color:#E53935}
-.rl-row{display:flex;flex-wrap:wrap;justify-content:center;align-items:stretch;gap:12px}
-.rl-deck{position:relative;flex:1 1 120px;max-width:200px;background:linear-gradient(#3D4B2B,#28351B);border:2px solid #D4AF61;border-radius:14px;padding:14px 10px;display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center;box-shadow:0 2px 8px rgba(0,0,0,.35)}
-.rl-deck.lock{background:#1B2413;border:2px dashed #4A4F43;opacity:.6}
-.rl-deck.glow{box-shadow:0 0 0 2px #8BC34A,0 0 14px #8BC34A}
-.rl-deck.empty{background:transparent;border:2px dashed #8BC34A;color:#8BC34A;justify-content:center}
-.rl-ico{font-size:26px;color:#D4AF61;line-height:1}
-.rl-name{font-family:'Cormorant Garamond',serif;font-size:21px;font-weight:600;color:#F5F3EA}
-.rl-pill{font-size:12px;font-weight:600;padding:5px 14px;border-radius:999px;background:#4A4F43;color:#F5F3EA;border:1px solid #D9D6C8}
-.rl-pill.s2{background:#B08945;color:#1B2413;border-color:#D4AF61}
-.rl-pill.s3{background:#D4AF61;color:#1B2413;border-color:#F5F3EA}
-.rl-note{font-size:12px;color:#E6D6B8;line-height:1.35}
-.rl-check{position:absolute;top:-10px;right:-10px;width:26px;height:26px;border-radius:50%;background:#8BC34A;color:#1B2413;font-weight:700;display:flex;align-items:center;justify-content:center;font-size:14px}
-.rl-callout{font-size:12px;color:#1B2413;background:#D4AF61;border-radius:8px;padding:4px 8px;font-weight:600}
-.rl-item{display:flex;gap:12px;align-items:center;background:#28351B;border:1px solid #B08945;border-radius:12px;padding:12px;margin-bottom:10px;font-size:14px;line-height:1.5;color:#F5F3EA}
-.rl-item:last-child{margin-bottom:0}
-.rl-item b{color:#D4AF61;font-weight:600}
-.rl-tick{flex:0 0 auto;width:26px;height:26px;border-radius:50%;border:2px solid #D4AF61;color:#D4AF61;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:700}
-.rl-ph{font-family:'Cormorant Garamond',serif;font-size:22px;font-weight:600;color:#E6D6B8;text-align:center;margin:0 0 12px}
-.rl-tag{display:inline-block;margin-top:12px;font-size:13px;font-weight:600;color:#1B2413;background:#D4AF61;border-radius:999px;padding:5px 14px}
-.rl-tag.ok{background:#8BC34A}
-.rl-tag.no{background:#B3261E;color:#F5F3EA}
-.rl-status{font-size:12px;font-weight:600;border-radius:999px;padding:6px 10px;border:2px solid #8BC34A;color:#8BC34A;background:#1B2413}
-.rl-status.no{border-color:#B3261E;color:#E08A78}
-.rl-status.ok.plain{border-color:#8BC34A}
-.rl-col{display:flex;flex-direction:column;gap:10px;align-items:center;flex:1 1 200px}
-.rl-col h4{margin:0;font-family:'Cormorant Garamond',serif;font-size:20px;color:#D4AF61;font-weight:600}
-.rl-pair{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:16px;margin-top:16px}
-@media (max-width:640px){.rl-split{grid-template-columns:1fr}}
+/***** Rules tab: paste in place of the old viewRules(), RULES_CSS, ST and rl* helpers *****/
+const RR_BLOCKS = ['Clearly articulating','every syllable','of a word clearly','without mumbling.',
+  'In other words','Pronouncing every sound','of a word.'];
+let RR_T = null, RR_C = null;
+
+const RR_CSS = `
+.rr{font-family:Montserrat,system-ui,sans-serif;color:#F5F3EA;background:#1B2413;padding:16px;border-radius:12px}
+.rr h2{font-family:'Cormorant Garamond',Georgia,serif;color:#D4AF61;font-weight:600;margin:0 0 6px;font-size:30px}
+.rr-intro{color:#D9D6C8;font-size:14px;line-height:1.5;margin:0 0 8px}
+.rr-sec{background:#28351B;border:1px solid #B08945;border-radius:10px;margin:12px 0;overflow:hidden}
+.rr-sec>summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:10px;padding:14px 16px;background:#3D4B2B;border-bottom:1px solid #B08945;font-family:'Cormorant Garamond',Georgia,serif;font-size:22px;color:#E6D6B8;font-weight:600}
+.rr-sec>summary::-webkit-details-marker{display:none}
+.rr-num{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:50%;background:#1B2413;border:1px solid #D4AF61;color:#D4AF61;font-family:Montserrat,sans-serif;font-size:13px;font-weight:700;flex:0 0 30px}
+.rr-body{padding:14px 16px;font-size:14px;line-height:1.55}
+.rr-body ul,.rr-body ol{padding-left:20px;margin:8px 0}
+.rr-body li{margin:4px 0}
+.rr-sub{color:#D9D6C8;font-size:13px}
+.rr-flow{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:10px 0}
+.rr-node{background:#1B2413;border:1px solid #4A4F43;border-radius:8px;padding:8px 10px;font-size:12px;line-height:1.35}
+.rr-arrow{color:#B08945;font-weight:700}
+.rr-row{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0;align-items:flex-start}
+.rr-deckwrap{margin:10px 0}
+.rr-deck{display:inline-block;background:#3D4B2B;border:2px solid #B08945;border-radius:10px;padding:6px 12px;font-weight:600;margin-bottom:8px}
+.rr-card{width:66px;height:62px;border-radius:7px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:10px;line-height:1.2;text-align:center}
+.rr-card b{font-size:10px}
+.rr-l1{background:#4A4F43;color:#F5F3EA;border:1px solid #6b6f5f}
+.rr-l2{background:#E6D6B8;color:#1B2413;border:2px solid #B08945}
+.rr-l3{background:#D4AF61;color:#1B2413;border:2px solid #E6D6B8}
+.rr-lv{display:inline-block;font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;white-space:nowrap}
+.rr-lv.rr-l1{background:#4A4F43;color:#F5F3EA;border:0}
+.rr-lv.rr-l2{background:#E6D6B8;color:#1B2413;border:0}
+.rr-lv.rr-l3{background:#D4AF61;color:#1B2413;border:0}
+.rr-tag{display:inline-block;font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:#4A4F43;color:#F5F3EA;white-space:nowrap;margin-right:4px}
+.rr-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:#1B2413;border:1px solid #4A4F43;border-radius:8px;padding:8px 10px;margin:6px 0}
+.rr-lt{flex:1;min-width:150px}
+.rr-ex{margin-top:8px}
+.rr-ghost{background:transparent;color:#D4AF61;border:1px solid #B08945;border-radius:8px;padding:7px 12px;font-family:Montserrat,sans-serif;font-size:13px;font-weight:600;cursor:pointer}
+.rr-exbox{margin-top:8px;padding:10px;border-left:3px solid #B08945;background:#1B2413;border-radius:6px}
+.rr-ladder{display:flex;flex-direction:column;gap:8px;margin:10px 0}
+.rr-step{border-radius:8px;padding:10px 12px;font-size:13px;line-height:1.5}
+.rr-step.rr-l1{background:#4A4F43;color:#F5F3EA}
+.rr-step.rr-l2{background:#E6D6B8;color:#1B2413}
+.rr-step.rr-l3{background:#D4AF61;color:#1B2413}
+.rr-tile{width:150px;min-height:70px;border-radius:10px;padding:10px;font-size:13px;display:flex;flex-direction:column;justify-content:center;gap:4px;background:#3D4B2B;border:2px solid #B08945}
+.rr-tile.rr-lock{background:#1B2413;border:2px dashed #6b6f5f;color:#9a9d91}
+.rr-tile.rr-open{background:#1f3a24;border:2px solid #4FA35E}
+.rr-ok{color:#4FA35E;font-weight:700}
+.rr-no{color:#B54A3C;font-weight:700}
+.rr-legend{display:flex;flex-wrap:wrap;gap:12px;font-size:13px;margin:8px 0}
+.rr-cmp{flex:1;min-width:150px;background:#1B2413;border:1px solid #4A4F43;border-radius:8px;padding:10px}
+.rr-cmp p{margin:6px 0;font-size:13px}
+.rr-chip{background:#3D4B2B;border-radius:6px;padding:6px 8px;font-size:13px;display:inline-block}
+.rr-demo{margin:12px 0;background:#1B2413;border:1px solid #4A4F43;border-radius:10px;padding:12px}
+.rr-stage{min-height:170px;margin-top:10px;background:#28351B;border:1px solid #4A4F43;border-radius:10px;padding:14px;text-align:center}
+.rr-big{font-family:'Cormorant Garamond',Georgia,serif;font-size:64px;color:#D4AF61;line-height:1}
+.rr-q{font-family:'Cormorant Garamond',Georgia,serif;font-size:22px;margin:4px 0 8px}
+.rr-timer{font-size:40px;font-weight:700;color:#E6D6B8;margin:6px 0}
+.rr-blks{text-align:left;margin-top:8px}
+.rr-blk{display:flex;gap:10px;align-items:center;width:100%;text-align:left;background:#1B2413;border:1px dashed #6b6f5f;color:#F5F3EA;border-radius:8px;padding:10px;margin:6px 0;font-family:Montserrat,sans-serif;font-size:14px;cursor:pointer}
+.rr-blk .rr-mk{font-weight:700;width:20px;text-align:center;flex:0 0 20px}
+.rr-blk[data-s="x"]{border:2px solid #B54A3C;background:#3a1f19}
+.rr-blk[data-s="x"] .rr-mk{color:#E08A7C}
+.rr-blk[data-s="ok"]{border:2px solid #4FA35E;background:#1f3a24}
+.rr-blk[data-s="ok"] .rr-mk{color:#7fd08c}
+.rr-btn{background:#D4AF61;color:#1B2413;border:0;border-radius:8px;padding:10px 16px;font-weight:700;cursor:pointer;font-family:Montserrat,sans-serif;font-size:14px}
+.rr-btn:disabled{background:#4A4F43;color:#9a9d91;cursor:not-allowed}
+.rr-demo .rr-save{margin-top:8px}
 `;
 
-const ST = { s1: ['Stage 1', ''], s2: ['Stage 2', 's2'], s3: ['Stage 3 (Mastered)', 's3'] };
-const rlPill = k => `<span class="rl-pill ${ST[k][1]}">${ST[k][0]}</span>`;
-const rlDeck = (name, k, o = {}) => `<div class="rl-deck${o.locked ? ' lock' : ''}${o.glow ? ' glow' : ''}">
-  ${o.check ? '<span class="rl-check">✓</span>' : ''}
-  <span class="rl-ico">❖</span><span class="rl-name">${name}</span>
-  ${o.locked ? '<span class="rl-pill">Locked</span>' : rlPill(k)}
-  ${o.callout ? `<span class="rl-callout">${o.callout}</span>` : ''}
-  ${o.note ? `<span class="rl-note">${o.note}</span>` : ''}
-  ${o.status ? `<span class="rl-status ${o.status[0] ? 'ok' : 'no'}">${o.status[0] ? '✓' : '✕'} ${o.status[1]}</span>` : ''}
-</div>`;
-const rlEmpty = txt => `<div class="rl-deck empty"><span class="rl-ico">+</span><span class="rl-name">${txt}</span></div>`;
-const rlVerdict = (ok, label, inner) => `<div class="rl-verdict ${ok ? 'ok' : 'no'}">
-  <div class="rl-badge"><span class="rl-circle">${ok ? '✓' : '✕'}</span>${label}</div>
-  <div class="rl-row">${inner}</div></div>`;
-const rlBanner = (title, sub = '') => `<div class="rl-banner"><h3>${title}</h3>${sub ? `<p>${sub}</p>` : ''}</div>`;
-const rlItem = (html, tick = '✓') => `<div class="rl-item"><span class="rl-tick">${tick}</span><span>${html}</span></div>`;
-const rlTag = (txt, cls = '') => `<span class="rl-tag ${cls}">${txt}</span>`;
-const rlArrow = '<span class="rl-arrow">»</span>';
+/* ---------- Helpers that build the illustrations ---------- */
+const rrPill = l => `<span class="rr-lv rr-l${l}">Level ${l}</span>`;
+const rrCardRow = lv => `<div class="rr-row">${lv.map((l, i) => `<div class="rr-card rr-l${l}"><span>Card ${i + 1}</span><b>Level ${l}</b></div>`).join('')}</div>`;
+const rrDeck = (name, lv) => `<div class="rr-deckwrap"><div class="rr-deck">Deck: ${name}</div>${rrCardRow(lv)}</div>`;
+const rrFlow = steps => `<div class="rr-flow">${steps.map(s => `<div class="rr-node">${s}</div>`).join('<div class="rr-arrow">→</div>')}</div>`;
+const rrLine = (tag, text, lvl) => `<div class="rr-line"><span class="rr-tag">${tag}</span><span class="rr-lt">${text}</span>${lvl ? rrPill(lvl) : ''}</div>`;
+const rrEx = (label, html) => `<button class="rr-ghost" data-l="${label}" onclick="rrToggleEx(this)">${label}</button><div class="rr-exbox" hidden>${html}</div>`;
+const rrSec = (n, title, body, open) => `<details class="rr-sec"${open ? ' open' : ''}><summary><span class="rr-num">${n}</span>${title}</summary><div class="rr-body">${body}</div></details>`;
+const rrTile = (name, lvl) => `<div class="rr-tile"><b>${name}</b>${rrPill(lvl)}</div>`;
+const rrTileLocked = () => `<div class="rr-tile rr-lock"><b>+ New deck</b><span>Locked until all decks are Level 3</span></div>`;
+const rrTileOpen = () => `<div class="rr-tile rr-open"><b>+ New deck</b><span>Allowed</span></div>`;
+const rrBlk = (t, i) => `<button class="rr-blk" data-s="" onclick="rrTap(this)"><span class="rr-mk">▢</span><span><span class="rr-tag">Block ${i + 1}</span> ${t}</span></button>`;
+const rrDemo = () => `<div class="rr-demo"><button class="rr-btn rr-start" onclick="rrStartDemo(this)">Start Session</button><div class="rr-stage"><p class="rr-sub">Press Start Session to try it.</p></div></div>`;
+const rrMarkDemo = () => `<div class="rr-demo"><p class="rr-sub">Try it. Tap each block.</p><div class="rr-blks">${RR_BLOCKS.slice(0, 3).map(rrBlk).join('')}</div><button class="rr-btn rr-save" disabled onclick="rrSave(this)">Save</button><p class="rr-hint rr-sub">Mark every block before you save.</p></div>`;
 
-const RULES_LIST = [
-  {
-    title: 'Maximum active decks',
-    short: 'Up to 2 active decks at once. Two Stage 1 decks cannot be open together.',
-    points: ['You can have a maximum of 2 active decks open simultaneously.', 'Two decks that are both at Stage 1 cannot be open at the same time.'],
-    demo: `${rlBanner('Maximum Active Decks', 'You can have a <b>maximum of 2</b> active decks open at the same time (excluding Level 3 decks).<br><b>2 Decks at Stage 1 cannot</b> be open together.')}
-      <div class="rl-verdicts">
-        ${rlVerdict(false, 'Not Allowed', rlDeck('Deck A', 's1') + rlDeck('Deck B', 's1'))}
-        ${rlVerdict(false, 'Not Allowed', rlDeck('Deck A', 's2') + rlDeck('Deck B', 's2') + rlDeck('Deck C', 's1'))}
-        ${rlVerdict(true, 'Allowed', rlDeck('Deck A', 's2') + rlDeck('Deck B', 's2'))}
-        ${rlVerdict(true, 'Allowed', rlDeck('Deck A', 's2') + rlDeck('Deck B', 's3', { note: 'Level 3 practice' }) + rlDeck('Deck C', 's1'))}
-      </div>`
-  },
-  {
-    title: 'Unlocking the second deck',
-    short: 'A second deck unlocks once every card in your first deck is at Level 2 or higher.',
-    points: ['Initially, only one deck can be open.', 'You can unlock a second deck once every card in your first open deck has reached Level 2 or higher.', 'You can then have two decks open simultaneously.'],
-    demo: `${rlBanner('Unlocking the Second Deck')}
-      <div class="rl-steps">
-        <div class="rl-stage"><span class="rl-tab">Step 1</span>
-          <p class="rl-cap">Initially, only <b>one deck</b> can be open.</p>
-          <div class="rl-row">${rlDeck('Deck A', 's1')}${rlDeck('Deck B', 's1', { locked: true })}</div></div>
-        ${rlArrow}
-        <div class="rl-stage"><span class="rl-tab">Step 2</span>
-          <p class="rl-cap">You can unlock a second deck once <b>every card</b> in your first open deck has reached <b>Level 2 or higher</b>.</p>
-          <div class="rl-row">${rlDeck('Deck A', 's2', { check: true, callout: 'All cards ≥ Level 2' })}${rlDeck('Deck B', 's1', { locked: true })}</div></div>
-        ${rlArrow}
-        <div class="rl-stage"><span class="rl-tab">Step 3</span>
-          <p class="rl-cap">You can then have <b>two decks</b> open simultaneously.</p>
-          <div class="rl-row">${rlDeck('Deck A', 's2')}${rlDeck('Deck B', 's1')}</div></div>
-      </div>`
-  },
-  {
-    title: 'Unlocking the third deck',
-    short: 'A third deck unlocks when one open deck is Mastered and the other reaches Stage 2.',
-    points: ['You can unlock a third deck when one of your open decks is Mastered (every card has reached Level 3).', 'Your other open deck has reached Stage 2.'],
-    demo: `${rlBanner('Unlocking the Third Deck')}
-      <div class="rl-split">
-        <div class="rl-stage"><p class="rl-ph">Unlock Condition</p>
-          <p class="rl-cap" style="text-align:left">You can unlock a third deck when:</p>
-          ${rlItem('One of your open decks is <b>Mastered</b> (every card has reached <b>Level 3</b>).')}
-          ${rlItem('Your other open deck has reached <b>Stage 2</b>.')}</div>
-        <div class="rl-stage"><div class="rl-pair">
-          <div class="rl-col"><h4>Before</h4>
-            <div class="rl-row">${rlDeck('Deck A', 's2')}${rlDeck('Deck B', 's3', { note: 'Mastered' })}</div>
-            ${rlTag('Requirements Met', 'ok')}</div>
-          ${rlArrow}
-          <div class="rl-col"><h4>After</h4>
-            <div class="rl-row">${rlDeck('Deck A', 's2')}${rlDeck('Deck B', 's3', { note: 'Mastered' })}${rlDeck('Deck C', 's1', { glow: true })}</div>
-            ${rlTag('Third deck unlocked!', 'ok')}</div>
-        </div></div>
-      </div>`
-  },
-  {
-    title: 'Mastered decks',
-    short: 'A Mastered deck frees its slot but stays available for Level 3 practice.',
-    points: ['A Mastered deck no longer occupies an active deck slot.', 'It remains accessible for Level 3 practice.', 'Mastering a deck frees up a slot for another deck.'],
-    demo: `${rlBanner('Mastered Decks')}
-      <div class="rl-split">
-        <div class="rl-stage">
-          ${rlItem('A Mastered deck <b>no longer occupies</b> an active deck slot.', '▢')}
-          ${rlItem('It remains accessible for <b>Level 3 practice</b>.', '▲')}
-          ${rlItem('Mastering a deck <b>frees up a slot</b> for another deck.', '+')}</div>
-        <div class="rl-stage"><div class="rl-pair">
-          <div class="rl-col"><h4>Before</h4>
-            <p class="rl-note">2 active decks (slots full)</p>
-            <div class="rl-row">${rlDeck('Deck A', 's2')}${rlDeck('Deck B', 's3', { note: 'Mastered' })}</div>
-            ${rlTag('Slot Freed', 'ok')}</div>
-          ${rlArrow}
-          <div class="rl-col"><h4>After</h4>
-            <p class="rl-note">1 active deck (1 slot free)</p>
-            <div class="rl-row">${rlDeck('Deck A', 's2')}${rlEmpty('Available slot')}${rlDeck('Deck B', 's3', { note: 'Level 3 practice' })}</div>
-            ${rlTag('Still accessible for Level 3 practice', 'ok')}</div>
-        </div></div>
-      </div>`
-  },
-  {
-    title: 'Daily practice limit',
-    short: 'One practice session per deck per day.',
-    points: ['You can complete one practice session per deck per day.', 'Once you have completed a practice session for a deck, you cannot start another session for that same deck until the next day.'],
-    demo: `${rlBanner('Daily Practice Limit')}
-      <div class="rl-split">
-        <div class="rl-stage">
-          ${rlItem('You can complete <b>one practice session per deck per day</b>.', '▣')}
-          ${rlItem('Once you have completed a practice session for a deck, you <b>cannot start another session</b> for that same deck until the <b>next day</b>.', '◉')}</div>
-        <div class="rl-stage"><div class="rl-pair">
-          <div class="rl-col"><h4>Today</h4>
-            <div class="rl-row">${rlDeck('Deck A', 's2', { status: [true, 'Practice Completed'] })}${rlDeck('Deck B', 's1', { locked: true, status: [false, 'Practice Locked'] })}</div></div>
-          ${rlArrow}
-          <div class="rl-col"><h4>Next Day</h4>
-            <div class="rl-row">${rlDeck('Deck A', 's2', { status: [true, 'Practice Available'] })}${rlDeck('Deck B', 's1', { status: [true, 'Practice Available'] })}</div></div>
-        </div></div>
-      </div>`
-  }
-];
+/* ---------- Interactive behaviour (inline handlers call these) ---------- */
+function rrToggleEx(btn) {
+  const box = btn.nextElementSibling;
+  box.hidden = !box.hidden;
+  btn.textContent = box.hidden ? btn.dataset.l : 'Hide example';
+}
+function rrStop() { clearInterval(RR_T); clearTimeout(RR_C); }
+function rrStartDemo(btn) {
+  const box = btn.closest('.rr-demo'), st = box.querySelector('.rr-stage');
+  rrStop(); btn.disabled = true;
+  let n = 4;
+  const count = () => {
+    if (n > 0) { st.innerHTML = `<div class="rr-big">${n}</div><p class="rr-sub">Get ready</p>`; n--; RR_C = setTimeout(count, 1000); }
+    else rrRead(box, st);
+  };
+  count();
+}
+function rrRead(box, st) {
+  let r = 4;
+  const read = () => {
+    if (r > 0) {
+      st.innerHTML = `<p class="rr-sub">Read the question. ${r}</p><p class="rr-q">What does “enunciation” mean?</p>`;
+      r--; RR_C = setTimeout(read, 1000);
+    } else rrTimer(box, st);
+  };
+  read();
+}
+function rrTimer(box, st) {
+  let s = 90;
+  st.innerHTML = `<p class="rr-q">What does “enunciation” mean?</p><p class="rr-sub">Say the answer out loud, then tap the button.</p><div class="rr-timer">1:30</div><button class="rr-btn" onclick="rrSaid(this)">I’ve said it!</button>`;
+  RR_T = setInterval(() => {
+    s--;
+    if (s <= 0) { rrStop(); rrAnswer(box, st, true); return; }
+    const el = st.querySelector('.rr-timer');
+    if (el) el.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  }, 1000);
+}
+function rrSaid(btn) {
+  const box = btn.closest('.rr-demo');
+  rrStop();
+  rrAnswer(box, box.querySelector('.rr-stage'), false);
+}
+function rrAnswer(box, st, timedOut) {
+  box.querySelector('.rr-start').disabled = false;
+  st.innerHTML = `<p class="rr-q">What does “enunciation” mean?</p>
+    <p class="rr-sub">${timedOut ? 'Time is up. Mark the blocks you got right.' : 'Mark each block you retrieved.'}</p>
+    <div class="rr-blks">${RR_BLOCKS.map(rrBlk).join('')}</div>
+    <button class="rr-btn rr-save" disabled onclick="rrSave(this)">Save</button>
+    <p class="rr-hint rr-sub">Mark every block before you save.</p>`;
+}
+function rrTap(el) {
+  const next = el.dataset.s === 'x' ? 'ok' : 'x';   /* tap 1 = Missed, tap 2 = Success, tap 3 = Missed */
+  el.dataset.s = next;
+  el.querySelector('.rr-mk').textContent = next === 'ok' ? '✓' : '✕';
+  rrCheck(el.closest('.rr-demo'));
+}
+function rrCheck(box) {
+  if (!box) return;
+  const all = [...box.querySelectorAll('.rr-blk')];
+  const done = all.length > 0 && all.every(b => b.dataset.s);
+  const sv = box.querySelector('.rr-save');
+  if (sv) sv.disabled = !done;
+  const hint = box.querySelector('.rr-hint');
+  if (hint) hint.textContent = done ? 'All blocks marked. In the app, you can save now.' : 'Mark every block before you save.';
+}
+function rrSave(btn) {
+  const hint = btn.closest('.rr-demo').querySelector('.rr-hint');
+  if (hint) hint.textContent = 'Demo only. In the app, this saves and shows the next card.';
+}
 
+/* ---------- The Rules tab ---------- */
 function viewRules() {
-  return `<style>${RULES_CSS}</style>
-    <div class="hero">
-      <p class="eyebrow">Reference</p>
-      <h1>Rules</h1>
-      <p class="lead">Click on the rule to see the explanation.</p>
+  const s = [];
+
+  s.push(rrSec(1, 'The basics', `
+    <p>You practise by <b>retrieving words</b>. You use the index card method: you read a question, say the answer out loud, then check yourself.</p>
+    ${rrFlow(['<b>Topic</b><br>e.g. Psychology', '<b>Deck</b><br>a sub-topic, e.g. Behavior', '<b>Cards</b><br>question on the front, answer on the back'])}
+    <ul>
+      <li>First, create a <b>topic</b>. It can be anything, like Psychology, Marketing or Music.</li>
+      <li>Then create a <b>deck</b> inside it. A deck is a sub-topic, like a folder.</li>
+      <li>Then create <b>cards</b> inside the deck. The front is your question or statement. The back is your answer or explanation.</li>
+    </ul>`, true));
+
+  s.push(rrSec(2, 'Blocks and words', `
+    <p>The answer on the back of a card is split into <b>blocks</b>. Each line is one block.</p>
+    <ul>
+      <li>A <b>word</b> is a block with just one word.</li>
+      <li>A <b>block</b> is a group of words on one line.</li>
+    </ul>
+    <div class="rr-row">
+      <div class="rr-cmp"><span class="rr-tag">WORD</span><p>One word on its own line.</p><span class="rr-chip">Enunciation</span></div>
+      <div class="rr-cmp"><span class="rr-tag">BLOCK</span><p>A group of words on one line.</p><span class="rr-chip">Clearly articulating</span></div>
     </div>
-    <div class="rl-grid">${RULES_LIST.map((r, i) => `
-      <details class="rl-card">
-        <summary><span class="rl-num">${i + 1}</span>
-          <span><span class="rl-title">${r.title}</span><span class="rl-short">${r.short}</span></span></summary>
-        <div class="rl-body"><ul>${r.points.map(p => `<li>${p}</li>`).join('')}</ul>${r.demo}</div>
-      </details>`).join('')}
+    <p class="rr-sub">Example card: <b>What does “enunciation” mean?</b> The answer has these blocks:</p>
+    <div class="rr-row">${RR_BLOCKS.map((t, i) => `<span class="rr-chip"><span class="rr-tag">Block ${i + 1}</span> ${t}</span>`).join('')}</div>`));
+
+  s.push(rrSec(3, 'A practice session', `
+    <p>A session practises <b>every card in the deck</b>, one after another. A Level 3 deck practises only its own cards. Any other deck also gets up to 3 Level 3 cards added on top.</p>
+    ${rrFlow(['Choose a deck', 'Start Session', '4-3-2-1 countdown', 'Read the question (4 seconds)', '90-second countdown', 'Say it, then tap “I’ve said it!”', 'Answer appears', 'Mark each block', 'Continue', 'Next card'])}
+    <p class="rr-sub">When the last card is done, the session ends.</p>
+    <p>Try a full card below:</p>
+    ${rrDemo()}
+    <ul>
+      <li>You get 4 seconds to read the question. Then the 90-second countdown starts.</li>
+      <li>Say the answer out loud, then tap <b>“I’ve said it!”</b></li>
+      <li>When you have said the answer, tap <b>“I’ve said it!”</b> straight away, even if the countdown has not finished.</li>
+      <li>If you can’t remember a word, don’t tap the button. Keep trying until the countdown ends.</li>
+      <li>The answer appears. Mark each block, then tap <b>Continue</b> for the next card.</li>
+    </ul>`));
+
+  s.push(rrSec(4, 'Marking blocks', `
+    <div class="rr-legend">
+      <span>▢ <b>Not marked yet</b></span>
+      <span class="rr-no">✕ Missed (1 tap)</span>
+      <span class="rr-ok">✓ Success (2 taps)</span>
+    </div>
+    <ul>
+      <li>Tap a block <b>once</b> to mark it <b>Missed</b> (✕).</li>
+      <li>Tap it <b>twice</b> to mark it <b>Success</b> (✓).</li>
+      <li>Tap a third time and it goes back to Missed.</li>
+      <li>Every block must be marked before you can save.</li>
+    </ul>
+    ${rrMarkDemo()}`));
+
+  s.push(rrSec(5, 'When a card counts as a success', `
+    <p>A card counts as a success only when <b>all three</b> are true:</p>
+    <ul>
+      <li><span class="rr-ok">✓</span> Every block was retrieved.</li>
+      <li><span class="rr-ok">✓</span> You finished in time.</li>
+      <li><span class="rr-ok">✓</span> The timer did not run out.</li>
+    </ul>
+    <p class="rr-sub">Level 1 time limit: 90 seconds. Level 2 and Level 3 time limit: your time goal.</p>`));
+
+  s.push(rrSec(6, 'Card levels', `
+    <p>Every new card starts at <b>Level 1</b>. A card moves up or down based on your sessions.</p>
+    <div class="rr-ladder">
+      <div class="rr-step rr-l1"><b>Level 1 · Build</b><br>Time limit: 90 seconds.<br>Two successes in a row → Level 2.<br>A miss resets your run.</div>
+      <div class="rr-step rr-l2"><b>Level 2 · Speed</b><br>You set a time goal for the card.<br>Two successes in a row within the goal → Level 3.<br>A miss resets your run.</div>
+      <div class="rr-step rr-l3"><b>Level 3 · Maintenance</b><br>The card shows up in your sessions.<br>Two misses in a row → back to Level 2.</div>
+    </div>
+    ${rrEx('Show example: Card A', `
+      <p><b>Card A</b> is a Level 1 card you created this morning.</p>
+      ${rrLine('Today', 'All blocks right (1 of 2)', 1)}
+      ${rrLine('Tomorrow', 'All blocks right again (2 of 2)', 2)}
+    `)}
+    ${rrEx('Show example: Card B', `
+      <p><b>Card B</b> was created 2 days ago.</p>
+      ${rrLine('2 days ago', 'All blocks right (1 of 2)', 1)}
+      ${rrLine('Yesterday', 'Two blocks missed. The run resets (0 of 2)', 1)}
+      ${rrLine('Today', 'All blocks right (1 of 2)', 1)}
+      ${rrLine('Tomorrow', 'All blocks right again (2 of 2)', 2)}
+      <p class="rr-sub">Card B needs two sessions in a row to move up, so it stays at Level 1 until tomorrow.</p>
+    `)}
+    ${rrEx('Show example: time goal', `
+      <p><b>Card C</b> reached Level 2. You decide that you must get every block within <b>10 seconds</b>. That is the time goal.</p>
+      ${rrLine('Next session', 'All blocks right in 8 seconds (1 of 2)', 2)}
+      ${rrLine('Session after', 'All blocks right in 9 seconds (2 of 2)', 3)}
+    `)}`));
+
+  s.push(rrSec(7, 'Level 3 cards in a session', `
+    <p>Every session practises <b>all the cards in the deck</b>.</p>
+    <p>If the deck is not Level 3 yet, up to <b>3 Level 3 cards</b> from the same deck are added <b>on top</b>, picked at random.</p>
+    <p class="rr-sub">A Level 3 deck practises all of its cards. No extra cards are added.</p>
+    ${rrEx('Show example: 10 cards and 3 on top', `
+      <p>The deck has 10 cards, and 3 of them are Level 3. So 3 Level 3 cards are added on top, and the session has 13 cards.</p>
+      ${rrDeck('Psychology', [1, 2, 2, 1, 2, 3, 3, 3, 2, 2])}
+      <p class="rr-sub">Added on top:</p>
+      ${rrCardRow([3, 3, 3])}
+    `)}
+    ${rrEx('Show example: Level 3 deck', `
+      <p>All 10 cards are Level 3. The session has 10 cards and no extras.</p>
+      ${rrDeck('Psychology', [3, 3, 3, 3, 3, 3, 3, 3, 3, 3])}
+    `)}`));
+
+  s.push(rrSec(8, 'Deck levels', `
+    <p>A deck’s level depends on its cards.</p>
+    <ul>
+      <li><b>Level 1 deck:</b> at least one card is still Level 1.</li>
+      <li><b>Level 2 deck:</b> every card is Level 2 or higher.</li>
+      <li><b>Level 3 deck:</b> every card is Level 3.</li>
+    </ul>
+    ${rrEx('Show example: Level 1 deck', `
+      <p>Cards 1 to 9 are Level 2. Card 10 is Level 1. The deck is <b>Level 1</b> until card 10 reaches Level 2.</p>
+      ${rrDeck('Psychology', [2, 2, 2, 2, 2, 2, 2, 2, 2, 1])}
+    `)}
+    ${rrEx('Show example: Level 2 deck', `
+      <p>Cards 1 to 9 are Level 3. Card 10 is Level 2. The deck is <b>Level 2</b>. It becomes Level 3 when card 10 reaches Level 3.</p>
+      ${rrDeck('Psychology', [3, 3, 3, 3, 3, 3, 3, 3, 3, 2])}
+    `)}
+    ${rrEx('Show example: Level 3 deck', `
+      <p>All 10 cards are Level 3. The deck is <b>Level 3</b>.</p>
+      ${rrDeck('Psychology', [3, 3, 3, 3, 3, 3, 3, 3, 3, 3])}
+    `)}`));
+
+  s.push(rrSec(9, 'Creating decks', `
+    <p>You can create up to <b>3 decks</b>. To create a fourth deck, <b>all</b> your decks must be <b>Level 3</b>. This continues for every new deck after that.</p>
+    <p class="rr-sub">Example: a new learner creates 3 decks. Before creating another, all 3 must reach Level 3.</p>
+    <p class="rr-sub">If you try to create a fourth deck before all decks are Level 3, a pop-up reminds you to focus on your existing decks first.</p>
+    <p><b>Today</b></p>
+    <div class="rr-row">${rrTile('Psychology', 1)}${rrTile('Marketing', 2)}${rrTile('Music', 1)}${rrTileLocked()}</div>
+    <p><b>Later, when all 3 are Level 3</b></p>
+    <div class="rr-row">${rrTile('Psychology', 3)}${rrTile('Marketing', 3)}${rrTile('Music', 3)}${rrTileOpen()}</div>`));
+
+  s.push(rrSec(10, 'Open decks', `
+    <ul>
+      <li>To practise a deck, it must be <b>open</b>.</li>
+      <li>A deck needs at least one card before it can be opened.</li>
+      <li>A Level 3 deck stays available to practise.</li>
+    </ul>`));
+
+  s.push(rrSec(11, 'Card limit', `
+    <p>A deck can hold up to <b>10 cards</b>. Every card in the deck is practised in each session.</p>
+    ${rrDeck('Psychology', [1, 1, 2, 2, 2, 1, 2, 2, 1, 2])}
+    <p class="rr-sub">A deck with 10 cards is full. Move or delete a card to make room.</p>`));
+
+  s.push(rrSec(12, 'The Lost Cards deck', `
+    <p>If you delete a deck, its cards move to <b>Lost Cards</b>.</p>
+    ${rrFlow(['Deck “Music” is deleted', 'Its cards move to <b>Lost Cards</b>', 'Move them into a deck to practise'])}
+    <ul>
+      <li>Lost Cards can’t be opened.</li>
+      <li>Lost Cards doesn’t count toward your 3 decks.</li>
+    </ul>`));
+
+  s.push(rrSec(13, 'One session per deck per day', `
+    <p>You can do <b>one session per deck per day</b>. Each deck has its own limit.</p>
+    <div class="rr-row"><div class="rr-tile"><b>Psychology</b><span class="rr-ok">✓ Done today</span></div><div class="rr-tile rr-open"><b>Marketing</b><span>Available today</span></div></div>
+    <p class="rr-sub">The limit resets at <b>midnight (00:00)</b>.</p>`));
+
+  s.push(rrSec(14, 'Stopping early', `
+    <p>You can stop a session at any time. Your progress is saved.</p>
+    ${rrFlow(['Finish all cards', '<span class="rr-ok">Completed</span>'])}
+    ${rrFlow(['Stop early', 'Progress saved', '<span class="rr-no">Incomplete</span>'])}`));
+
+  return `<style>${RR_CSS}</style>
+    <div class="rr">
+      <h2>How the app works</h2>
+      <p class="rr-intro">Tap a section to open it. Try the buttons and examples as you read.</p>
+      ${s.join('')}
     </div>`;
 }
 /* ---------- Deck limits (learners) ---------- */
 const MAX_DECKS = 3;
-const MAX_OPEN = 3;
 const userDecks = () => S.data.decks.filter(d => d.Name !== LOST);
-const openCount = () => userDecks().filter(d => d.open).length;
 const canCreateDeck = () => {
   const ds = userDecks();
   return ds.length < MAX_DECKS || ds.every(d => d.stage === 'mastered');
 };
-const DECK_LIMIT_MSG = `You can have up to ${MAX_DECKS} decks until all of them reach Level 3 (Mastered).`;  
+const DECK_LIMIT_MSG = 'Focus on mastering all your existing decks before creating new ones.';
+function showDeckLimit() {
+  $('#sheet').innerHTML = `<div class="rowb"><p class="eyebrow" style="margin:0">Deck limit reached</p>
+      <button class="ghost" data-act="closeModal" aria-label="Close">✕</button></div>
+    <p class="prompt" style="font-size:26px;margin-top:14px">You can have up to ${MAX_DECKS} decks.</p>
+    <p class="muted">A new deck can be created once all your decks are Level 3.</p>
+    <p style="margin-top:12px"><strong>${esc(DECK_LIMIT_MSG)}</strong></p>
+    <div class="rowb end" style="margin-top:20px"><button class="primary" data-act="closeModal">Got it</button></div>`;
+  $('#modal').classList.remove('hidden');
+}
 /* ---------- Replay tour (learners) ---------- */
 const TOUR_STEPS = [
   {title: 'Welcome', text: 'This short tour shows the main parts of Vocab Expansion Training. You can replay it at any time with the Tour button at the top of the page.'},
