@@ -1648,6 +1648,196 @@ function checkPromotions() {
     .map(d => `Congrats! ${d.Name} deck is now level ${PROMO_LEVEL[d.stage]}! You can now open a new level 1 deck.`);
   if (msgs.length) showPromo(msgs);
 }
+/* ---------- Rules tab ---------- */
+const RULES_CSS = `
+.rl-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;margin-top:24px}
+.rl-card{background:#28351B;border:2px solid #D4AF61;border-radius:16px;padding:16px 18px;color:#F5F3EA;font-family:Montserrat,sans-serif}
+.rl-card[open]{grid-column:1/-1;background:#1B2413}
+.rl-card summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:14px}
+.rl-card summary::-webkit-details-marker{display:none}
+.rl-num{font-family:'Cormorant Garamond',serif;font-size:34px;color:#D4AF61;min-width:28px;line-height:1}
+.rl-title{display:block;font-family:'Cormorant Garamond',serif;font-size:24px;font-weight:600;color:#F5F3EA}
+.rl-short{display:block;font-size:13px;color:#D9D6C8;margin-top:4px;line-height:1.45}
+.rl-body{margin-top:18px}
+.rl-body ul{padding-left:18px;margin:0 0 18px;font-size:14px;line-height:1.6;color:#D9D6C8}
+.rl-banner{background:linear-gradient(#2A3519,#1B2413);border:2px solid #D4AF61;border-radius:18px;padding:18px 22px;text-align:center;box-shadow:inset 0 0 0 3px #1B2413,inset 0 0 0 4px #B08945}
+.rl-banner h3{margin:0;font-family:'Cormorant Garamond',serif;font-size:32px;font-weight:600;color:#F5F3EA}
+.rl-banner p{margin:8px 0 0;font-size:14px;color:#E6D6B8;line-height:1.5}
+.rl-banner b{color:#D4AF61;font-weight:600}
+.rl-stage{background:linear-gradient(#2A3519,#1B2413);border:2px solid #D4AF61;border-radius:18px;padding:18px;margin-top:16px;color:#F5F3EA}
+.rl-split{display:grid;grid-template-columns:minmax(220px,1fr) minmax(0,2fr);gap:16px;margin-top:16px}
+.rl-steps{display:flex;flex-wrap:wrap;align-items:stretch;gap:12px;margin-top:16px}
+.rl-steps>.rl-stage{flex:1 1 220px;margin-top:0;position:relative;padding-top:26px}
+.rl-tab{position:absolute;top:-14px;left:50%;transform:translateX(-50%);background:#1B2413;border:2px solid #D4AF61;border-radius:999px;padding:2px 16px;font-family:'Cormorant Garamond',serif;font-size:18px;font-weight:600;color:#D4AF61;white-space:nowrap}
+.rl-arrow{align-self:center;font-size:28px;color:#D4AF61;font-weight:700}
+.rl-cap{margin:0 0 12px;font-size:14px;line-height:1.5;color:#F5F3EA;text-align:center}
+.rl-cap b{color:#D4AF61;font-weight:600}
+.rl-verdicts{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px;margin-top:16px}
+.rl-verdict{border:2px solid #8BC34A;border-radius:18px;padding:16px;background:#1B2413}
+.rl-verdict.no{border-color:#B3261E}
+.rl-badge{display:flex;align-items:center;justify-content:center;gap:10px;font-family:'Cormorant Garamond',serif;font-size:22px;font-weight:600;color:#F5F3EA;margin-bottom:12px}
+.rl-circle{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:50%;border:3px solid #8BC34A;color:#8BC34A;font-family:Montserrat,sans-serif;font-size:15px;font-weight:700}
+.rl-verdict.no .rl-circle{border-color:#E53935;color:#E53935}
+.rl-row{display:flex;flex-wrap:wrap;justify-content:center;align-items:stretch;gap:12px}
+.rl-deck{position:relative;flex:1 1 120px;max-width:200px;background:linear-gradient(#3D4B2B,#28351B);border:2px solid #D4AF61;border-radius:14px;padding:14px 10px;display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center;box-shadow:0 2px 8px rgba(0,0,0,.35)}
+.rl-deck.lock{background:#1B2413;border:2px dashed #4A4F43;opacity:.6}
+.rl-deck.glow{box-shadow:0 0 0 2px #8BC34A,0 0 14px #8BC34A}
+.rl-deck.empty{background:transparent;border:2px dashed #8BC34A;color:#8BC34A;justify-content:center}
+.rl-ico{font-size:26px;color:#D4AF61;line-height:1}
+.rl-name{font-family:'Cormorant Garamond',serif;font-size:21px;font-weight:600;color:#F5F3EA}
+.rl-pill{font-size:12px;font-weight:600;padding:5px 14px;border-radius:999px;background:#4A4F43;color:#F5F3EA;border:1px solid #D9D6C8}
+.rl-pill.s2{background:#B08945;color:#1B2413;border-color:#D4AF61}
+.rl-pill.s3{background:#D4AF61;color:#1B2413;border-color:#F5F3EA}
+.rl-note{font-size:12px;color:#E6D6B8;line-height:1.35}
+.rl-check{position:absolute;top:-10px;right:-10px;width:26px;height:26px;border-radius:50%;background:#8BC34A;color:#1B2413;font-weight:700;display:flex;align-items:center;justify-content:center;font-size:14px}
+.rl-callout{font-size:12px;color:#1B2413;background:#D4AF61;border-radius:8px;padding:4px 8px;font-weight:600}
+.rl-item{display:flex;gap:12px;align-items:center;background:#28351B;border:1px solid #B08945;border-radius:12px;padding:12px;margin-bottom:10px;font-size:14px;line-height:1.5;color:#F5F3EA}
+.rl-item:last-child{margin-bottom:0}
+.rl-item b{color:#D4AF61;font-weight:600}
+.rl-tick{flex:0 0 auto;width:26px;height:26px;border-radius:50%;border:2px solid #D4AF61;color:#D4AF61;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:700}
+.rl-ph{font-family:'Cormorant Garamond',serif;font-size:22px;font-weight:600;color:#E6D6B8;text-align:center;margin:0 0 12px}
+.rl-tag{display:inline-block;margin-top:12px;font-size:13px;font-weight:600;color:#1B2413;background:#D4AF61;border-radius:999px;padding:5px 14px}
+.rl-tag.ok{background:#8BC34A}
+.rl-tag.no{background:#B3261E;color:#F5F3EA}
+.rl-status{font-size:12px;font-weight:600;border-radius:999px;padding:6px 10px;border:2px solid #8BC34A;color:#8BC34A;background:#1B2413}
+.rl-status.no{border-color:#B3261E;color:#E08A78}
+.rl-status.ok.plain{border-color:#8BC34A}
+.rl-col{display:flex;flex-direction:column;gap:10px;align-items:center;flex:1 1 200px}
+.rl-col h4{margin:0;font-family:'Cormorant Garamond',serif;font-size:20px;color:#D4AF61;font-weight:600}
+.rl-pair{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:16px;margin-top:16px}
+@media (max-width:640px){.rl-split{grid-template-columns:1fr}}
+`;
+
+const ST = { s1: ['Stage 1', ''], s2: ['Stage 2', 's2'], s3: ['Stage 3 (Mastered)', 's3'] };
+const rlPill = k => `<span class="rl-pill ${ST[k][1]}">${ST[k][0]}</span>`;
+const rlDeck = (name, k, o = {}) => `<div class="rl-deck${o.locked ? ' lock' : ''}${o.glow ? ' glow' : ''}">
+  ${o.check ? '<span class="rl-check">✓</span>' : ''}
+  <span class="rl-ico">❖</span><span class="rl-name">${name}</span>
+  ${o.locked ? '<span class="rl-pill">Locked</span>' : rlPill(k)}
+  ${o.callout ? `<span class="rl-callout">${o.callout}</span>` : ''}
+  ${o.note ? `<span class="rl-note">${o.note}</span>` : ''}
+  ${o.status ? `<span class="rl-status ${o.status[0] ? 'ok' : 'no'}">${o.status[0] ? '✓' : '✕'} ${o.status[1]}</span>` : ''}
+</div>`;
+const rlEmpty = txt => `<div class="rl-deck empty"><span class="rl-ico">+</span><span class="rl-name">${txt}</span></div>`;
+const rlVerdict = (ok, label, inner) => `<div class="rl-verdict ${ok ? 'ok' : 'no'}">
+  <div class="rl-badge"><span class="rl-circle">${ok ? '✓' : '✕'}</span>${label}</div>
+  <div class="rl-row">${inner}</div></div>`;
+const rlBanner = (title, sub = '') => `<div class="rl-banner"><h3>${title}</h3>${sub ? `<p>${sub}</p>` : ''}</div>`;
+const rlItem = (html, tick = '✓') => `<div class="rl-item"><span class="rl-tick">${tick}</span><span>${html}</span></div>`;
+const rlTag = (txt, cls = '') => `<span class="rl-tag ${cls}">${txt}</span>`;
+const rlArrow = '<span class="rl-arrow">»</span>';
+
+const RULES_LIST = [
+  {
+    title: 'Maximum active decks',
+    short: 'Up to 2 active decks at once. Two Stage 1 decks cannot be open together.',
+    points: ['You can have a maximum of 2 active decks open simultaneously.', 'Two decks that are both at Stage 1 cannot be open at the same time.'],
+    demo: `${rlBanner('Maximum Active Decks', 'You can have a <b>maximum of 2</b> active decks open at the same time (excluding Level 3 decks).<br><b>2 Decks at Stage 1 cannot</b> be open together.')}
+      <div class="rl-verdicts">
+        ${rlVerdict(false, 'Not Allowed', rlDeck('Deck A', 's1') + rlDeck('Deck B', 's1'))}
+        ${rlVerdict(false, 'Not Allowed', rlDeck('Deck A', 's2') + rlDeck('Deck B', 's2') + rlDeck('Deck C', 's1'))}
+        ${rlVerdict(true, 'Allowed', rlDeck('Deck A', 's2') + rlDeck('Deck B', 's2'))}
+        ${rlVerdict(true, 'Allowed', rlDeck('Deck A', 's2') + rlDeck('Deck B', 's3', { note: 'Level 3 practice' }) + rlDeck('Deck C', 's1'))}
+      </div>`
+  },
+  {
+    title: 'Unlocking the second deck',
+    short: 'A second deck unlocks once every card in your first deck is at Level 2 or higher.',
+    points: ['Initially, only one deck can be open.', 'You can unlock a second deck once every card in your first open deck has reached Level 2 or higher.', 'You can then have two decks open simultaneously.'],
+    demo: `${rlBanner('Unlocking the Second Deck')}
+      <div class="rl-steps">
+        <div class="rl-stage"><span class="rl-tab">Step 1</span>
+          <p class="rl-cap">Initially, only <b>one deck</b> can be open.</p>
+          <div class="rl-row">${rlDeck('Deck A', 's1')}${rlDeck('Deck B', 's1', { locked: true })}</div></div>
+        ${rlArrow}
+        <div class="rl-stage"><span class="rl-tab">Step 2</span>
+          <p class="rl-cap">You can unlock a second deck once <b>every card</b> in your first open deck has reached <b>Level 2 or higher</b>.</p>
+          <div class="rl-row">${rlDeck('Deck A', 's2', { check: true, callout: 'All cards ≥ Level 2' })}${rlDeck('Deck B', 's1', { locked: true })}</div></div>
+        ${rlArrow}
+        <div class="rl-stage"><span class="rl-tab">Step 3</span>
+          <p class="rl-cap">You can then have <b>two decks</b> open simultaneously.</p>
+          <div class="rl-row">${rlDeck('Deck A', 's2')}${rlDeck('Deck B', 's1')}</div></div>
+      </div>`
+  },
+  {
+    title: 'Unlocking the third deck',
+    short: 'A third deck unlocks when one open deck is Mastered and the other reaches Stage 2.',
+    points: ['You can unlock a third deck when one of your open decks is Mastered (every card has reached Level 3).', 'Your other open deck has reached Stage 2.'],
+    demo: `${rlBanner('Unlocking the Third Deck')}
+      <div class="rl-split">
+        <div class="rl-stage"><p class="rl-ph">Unlock Condition</p>
+          <p class="rl-cap" style="text-align:left">You can unlock a third deck when:</p>
+          ${rlItem('One of your open decks is <b>Mastered</b> (every card has reached <b>Level 3</b>).')}
+          ${rlItem('Your other open deck has reached <b>Stage 2</b>.')}</div>
+        <div class="rl-stage"><div class="rl-pair">
+          <div class="rl-col"><h4>Before</h4>
+            <div class="rl-row">${rlDeck('Deck A', 's2')}${rlDeck('Deck B', 's3', { note: 'Mastered' })}</div>
+            ${rlTag('Requirements Met', 'ok')}</div>
+          ${rlArrow}
+          <div class="rl-col"><h4>After</h4>
+            <div class="rl-row">${rlDeck('Deck A', 's2')}${rlDeck('Deck B', 's3', { note: 'Mastered' })}${rlDeck('Deck C', 's1', { glow: true })}</div>
+            ${rlTag('Third deck unlocked!', 'ok')}</div>
+        </div></div>
+      </div>`
+  },
+  {
+    title: 'Mastered decks',
+    short: 'A Mastered deck frees its slot but stays available for Level 3 practice.',
+    points: ['A Mastered deck no longer occupies an active deck slot.', 'It remains accessible for Level 3 practice.', 'Mastering a deck frees up a slot for another deck.'],
+    demo: `${rlBanner('Mastered Decks')}
+      <div class="rl-split">
+        <div class="rl-stage">
+          ${rlItem('A Mastered deck <b>no longer occupies</b> an active deck slot.', '▢')}
+          ${rlItem('It remains accessible for <b>Level 3 practice</b>.', '▲')}
+          ${rlItem('Mastering a deck <b>frees up a slot</b> for another deck.', '+')}</div>
+        <div class="rl-stage"><div class="rl-pair">
+          <div class="rl-col"><h4>Before</h4>
+            <p class="rl-note">2 active decks (slots full)</p>
+            <div class="rl-row">${rlDeck('Deck A', 's2')}${rlDeck('Deck B', 's3', { note: 'Mastered' })}</div>
+            ${rlTag('Slot Freed', 'ok')}</div>
+          ${rlArrow}
+          <div class="rl-col"><h4>After</h4>
+            <p class="rl-note">1 active deck (1 slot free)</p>
+            <div class="rl-row">${rlDeck('Deck A', 's2')}${rlEmpty('Available slot')}${rlDeck('Deck B', 's3', { note: 'Level 3 practice' })}</div>
+            ${rlTag('Still accessible for Level 3 practice', 'ok')}</div>
+        </div></div>
+      </div>`
+  },
+  {
+    title: 'Daily practice limit',
+    short: 'One practice session per deck per day.',
+    points: ['You can complete one practice session per deck per day.', 'Once you have completed a practice session for a deck, you cannot start another session for that same deck until the next day.'],
+    demo: `${rlBanner('Daily Practice Limit')}
+      <div class="rl-split">
+        <div class="rl-stage">
+          ${rlItem('You can complete <b>one practice session per deck per day</b>.', '▣')}
+          ${rlItem('Once you have completed a practice session for a deck, you <b>cannot start another session</b> for that same deck until the <b>next day</b>.', '◉')}</div>
+        <div class="rl-stage"><div class="rl-pair">
+          <div class="rl-col"><h4>Today</h4>
+            <div class="rl-row">${rlDeck('Deck A', 's2', { status: [true, 'Practice Completed'] })}${rlDeck('Deck B', 's1', { locked: true, status: [false, 'Practice Locked'] })}</div></div>
+          ${rlArrow}
+          <div class="rl-col"><h4>Next Day</h4>
+            <div class="rl-row">${rlDeck('Deck A', 's2', { status: [true, 'Practice Available'] })}${rlDeck('Deck B', 's1', { status: [true, 'Practice Available'] })}</div></div>
+        </div></div>
+      </div>`
+  }
+];
+
+function viewRules() {
+  return `<style>${RULES_CSS}</style>
+    <div class="hero">
+      <p class="eyebrow">Reference</p>
+      <h1>Rules</h1>
+      <p class="lead">Click on the rule to see the explanation.</p>
+    </div>
+    <div class="rl-grid">${RULES_LIST.map((r, i) => `
+      <details class="rl-card">
+        <summary><span class="rl-num">${i + 1}</span>
+          <span><span class="rl-title">${r.title}</span><span class="rl-short">${r.short}</span></span></summary>
+        <div class="rl-body"><ul>${r.points.map(p => `<li>${p}</li>`).join('')}</ul>${r.demo}</div>
+      </details>`).join('')}
+    </div>`;
+}
 /* ---------- Boot ---------- */
 (function boot() {
   $('#apiUrl').value = localStorage.getItem(LS.api) || DEFAULT_API;
