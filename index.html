@@ -475,10 +475,8 @@ function renderView() {
 
 function viewPractice() {
   const used = S.data.attemptedToday || {};
-  const canStart = x => x.practisable && !used[x.DeckID] && x.count > 0;
-  /* With no deck open, every deck (except Lost Cards) can be opened from here */
-  const noneOpen = !S.data.decks.some(x => x.open);
-  const canOpenHere = x => !x.open && x.Name !== LOST && x.count > 0 && !used[x.DeckID] && (x.canOpen || noneOpen);
+  const canStart = x => x.open && !used[x.DeckID] && x.count > 0;
+  const canOpenHere = x => !x.open && x.Name !== LOST && x.count > 0 && !used[x.DeckID] && openCount() < MAX_OPEN;
   if (!S.pick) {
     return `<div class="hero">
         <p class="eyebrow">Today</p>
@@ -595,7 +593,8 @@ function deckPage() {
   const topic = S.topicFor ? topicList().find(t => t.TopicID === S.topicFor) : null;
   const backLabel = topic ? `← ${esc(topic.Name)}` : '← All decks';
   const status = x.open ? 'Open' : (x.reason ? esc(x.reason) : STAGE_TXT[x.stage]);
-  const openBtn = !ro && !x.open && x.canOpen ? `<button class="primary" data-act="openDeck" data-id="${x.DeckID}">Open deck</button>` : '';
+  const openBtn = !ro && !x.open && x.Name !== LOST && x.count > 0 && openCount() < MAX_OPEN
+    ? `<button class="primary" data-act="openDeck" data-id="${x.DeckID}">Open deck</button>` : '';
   const addBtn = ro ? '' : `<button data-act="newCard">Add card</button>`;
   const delBtn = ro || x.Name === LOST ? '' : `<button class="ghost" data-act="delDeck" data-id="${x.DeckID}">Delete deck</button>`;
   const fab = ro ? '' : `<button class="primary lg fab" data-act="openBoard">Add to a deck</button>`;
@@ -1068,8 +1067,12 @@ document.addEventListener('click', async e => {
     case 'newTopic': S.newTopic = true; return renderView();
     case 'cancelNewTopic': S.newTopic = false; return renderView();
     case 'backTopics': S.topicFor = null; S.newDeck = false; return renderView();
-    case 'newDeck': S.newDeck = true; return renderView();
-    case 'newDeckIn': S.topicFor = b.dataset.id; S.newDeck = true; return renderView();
+    case 'newDeck':
+      if (!canCreateDeck()) return toast(DECK_LIMIT_MSG);
+      S.newDeck = true; return renderView();
+    case 'newDeckIn':
+      if (!canCreateDeck()) return toast(DECK_LIMIT_MSG);
+      S.topicFor = b.dataset.id; S.newDeck = true; return renderView();
     case 'cancelNewDeck': S.newDeck = false; return renderView();
     case 'backDeck': S.deckFor = null; return renderView();
     case 'openDeck': return write('openDeck', {deckId: b.dataset.id}, 'Deck opened');
@@ -1108,6 +1111,7 @@ document.addEventListener('submit', async e => {
     return;
   }
   if (kind === 'deck') {
+    if (!canCreateDeck()) { S.newDeck = false; renderView(); return toast(DECK_LIMIT_MSG); }
     const ok = await write('saveDeck', {name: v.name, topicId: v.topicId}, 'Deck created');
     if (ok) { S.newDeck = false; renderView(); }
     return;
@@ -1839,6 +1843,16 @@ function viewRules() {
       </details>`).join('')}
     </div>`;
 }
+/* ---------- Deck limits (learners) ---------- */
+const MAX_DECKS = 3;
+const MAX_OPEN = 3;
+const userDecks = () => S.data.decks.filter(d => d.Name !== LOST);
+const openCount = () => userDecks().filter(d => d.open).length;
+const canCreateDeck = () => {
+  const ds = userDecks();
+  return ds.length < MAX_DECKS || ds.every(d => d.stage === 'mastered');
+};
+const DECK_LIMIT_MSG = `You can have up to ${MAX_DECKS} decks until all of them reach Level 3 (Mastered).`;  
 /* ---------- Replay tour (learners) ---------- */
 const TOUR_STEPS = [
   {title: 'Welcome', text: 'This short tour shows the main parts of Vocab Expansion Training. You can replay it at any time with the Tour button at the top of the page.'},
