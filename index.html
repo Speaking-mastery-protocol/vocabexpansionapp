@@ -472,7 +472,7 @@ const SLOT_RULES = `<ul class="small" style="padding-left:18px;margin:12px 0 0">
 
 function viewPractice() {
   const used = S.data.attemptedToday || {};
-  const canStart = x => (x.open || x.stage === 'mastered') && !used[x.DeckID] && x.count > 0;
+  const canStart = x => x.practisable && !used[x.DeckID] && x.count > 0;
   if (!S.pick) {
     return `<div class="hero">
         <p class="eyebrow">Today</p>
