@@ -389,7 +389,7 @@ async function enter() {
   $('#who').textContent = S.name + (isAdmin() ? ' · admin' : '');
   const tabs = isAdmin()
     ? [['new', 'New Learner'], ['learners', 'Learners']]
-    : [['practice', 'Practice'], ['decks', 'Decks'], ['activity', 'Activity'], ['progress', 'Progress']];
+    : [['practice', 'Practice'], ['rules', 'Rules'], ['decks', 'Decks'], ['activity', 'Activity'], ['progress', 'Progress']];
   $('#nav').innerHTML = tabs.map(([v, l]) => `<button data-view="${v}">${l}</button>`).join('');
   S.view = isAdmin() ? 'learners' : 'practice';
   ADM = admFresh();
