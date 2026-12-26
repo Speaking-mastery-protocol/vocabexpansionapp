@@ -456,20 +456,11 @@ function show(v) {
 function renderView() {
   if (isAdmin()) return renderAdmin();
   const main = $('#main');
+  if (S.view === 'rules') { main.innerHTML = viewRules(); return; }
   if (!S.data) { main.innerHTML = '<p class="muted">Loading…</p>'; return; }
   const views = {practice: viewPractice, decks: viewDecks, activity: viewActivity, progress: viewProgress};
   main.innerHTML = views[S.view]();
 }
-
-/* Practice: one button, then pick a deck */
-const SLOT_RULES = `<ul class="small" style="padding-left:18px;margin:12px 0 0">
-  <li>Two decks can be open at a time.</li>
-  <li>Two decks at Stage 1 can't be open together.</li>
-  <li>A second deck opens once the open deck has every card at Level 2 or higher.</li>
-  <li>A third deck needs one deck Mastered (every card Level 3) and the other at Stage 2.</li>
-  <li>Mastered decks leave the open slots but stay available for Level 3 practice.</li>
-  <li>One practice session per deck per day.</li>
-</ul>`;
 
 function viewPractice() {
   const used = S.data.attemptedToday || {};
@@ -483,8 +474,7 @@ function viewPractice() {
         <h1>Practice</h1>
         <p class="lead">Say each answer out loud, then mark the words you recalled.</p>
         <div style="margin-top:24px"><button class="primary lg" data-act="showPick">Start Practice session</button></div>
-      </div>
-      <details class="panel" style="margin-top:28px"><summary>How deck slots work</summary>${SLOT_RULES}</details>`;
+      </div>`;
   }
   const tiles = S.data.decks.slice().sort(byName).map(x => {
     if (canStart(x)) {
