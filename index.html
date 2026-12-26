@@ -387,15 +387,16 @@ async function enter() {
   S.role = localStorage.getItem(LS.role); S.name = localStorage.getItem(LS.name) || '';
   $('#login').classList.add('hidden'); $('#app').classList.remove('hidden');
   $('#who').textContent = S.name + (isAdmin() ? ' · admin' : '');
-    const tabs = isAdmin()
+  const tabs = isAdmin()
     ? [['new', 'New Learner'], ['learners', 'Learners']]
     : [['practice', 'Practice'], ['decks', 'Decks'], ['activity', 'Activity'], ['progress', 'Progress']];
   $('#nav').innerHTML = tabs.map(([v, l]) => `<button data-view="${v}">${l}</button>`).join('');
-   S.view = isAdmin() ? 'learners' : 'practice';
+  S.view = isAdmin() ? 'learners' : 'practice';
   ADM = admFresh();
   try {
     if (isAdmin()) await refreshAdmin(); else await load();
     pill('saved', 'Saved');
+    checkPromotions();
   } catch (err) { toast(err.message); pill(err.offline ? 'offline' : 'error', err.offline ? 'Offline' : 'Error'); }
   show(S.view);
   flushQueue();
@@ -473,6 +474,9 @@ const SLOT_RULES = `<ul class="small" style="padding-left:18px;margin:12px 0 0">
 function viewPractice() {
   const used = S.data.attemptedToday || {};
   const canStart = x => x.practisable && !used[x.DeckID] && x.count > 0;
+  /* With no deck open, every deck (except Lost Cards) can be opened from here */
+  const noneOpen = !S.data.decks.some(x => x.open);
+  const canOpenHere = x => !x.open && x.Name !== LOST && x.count > 0 && !used[x.DeckID] && (x.canOpen || noneOpen);
   if (!S.pick) {
     return `<div class="hero">
         <p class="eyebrow">Today</p>
@@ -483,13 +487,20 @@ function viewPractice() {
       <details class="panel" style="margin-top:28px"><summary>How deck slots work</summary>${SLOT_RULES}</details>`;
   }
   const tiles = S.data.decks.slice().sort(byName).map(x => {
-    const why = used[x.DeckID] ? 'Already practised today' : x.count === 0 ? 'No cards yet' : (x.reason || '');
-    return canStart(x)
-      ? `<button class="tile" data-start="${x.DeckID}">
+    if (canStart(x)) {
+      return `<button class="tile" data-start="${x.DeckID}">
           <span class="tile-name">${esc(x.Name)}</span>
           <span class="muted small">${esc(topicName(x.TopicID))} · ${x.count} cards</span>
-          <span class="badge ok">${STAGE_TXT[x.stage]}</span></button>`
-      : `<div class="tile" style="opacity:.65">
+          <span class="badge ok">${STAGE_TXT[x.stage]}</span></button>`;
+    }
+    if (canOpenHere(x)) {
+      return `<button class="tile" data-act="openDeck" data-id="${x.DeckID}">
+          <span class="tile-name">${esc(x.Name)}</span>
+          <span class="muted small">${esc(topicName(x.TopicID))} · ${x.count} cards</span>
+          <span class="badge">${STAGE_TXT[x.stage]} · Open deck</span></button>`;
+    }
+    const why = used[x.DeckID] ? 'Already practised today' : x.count === 0 ? 'No cards yet' : (x.reason || '');
+    return `<div class="tile" style="opacity:.65">
           <span class="tile-name">${esc(x.Name)}</span>
           <span class="small">${esc(why)}</span>
           <span class="badge">${STAGE_TXT[x.stage]}</span></div>`;
@@ -1008,7 +1019,7 @@ async function finishRun() {
     toast('Session not closed: ' + err.message);
   }
   closeRun();
-  try { await reload(); } catch (err) { toast(err.message); }
+    try { await reload(); checkPromotions(); } catch (err) { toast(err.message); }
   renderView();
 }
 
@@ -1611,7 +1622,32 @@ async function admClick(e) {
     case 'wizCreate': return wizCreate();
   }
 }
+/* ---------- Deck level-up pop-ups ---------- */
+const STAGE_RANK = {stage1: 1, stage2: 2, mastered: 3};
+const PROMO_LEVEL = {stage2: 2, mastered: 3};
+const promoKey = () => 'vet.stages.' + (S.name || 'learner');
 
+function showPromo(msgs) {
+  $('#sheet').innerHTML = `<div class="rowb"><p class="eyebrow" style="margin:0">Deck level up</p>
+      <button class="ghost" data-act="closeModal" aria-label="Close">✕</button></div>
+    ${msgs.map(m => `<p class="prompt" style="font-size:26px;margin-top:14px">${esc(m)}</p>`).join('')}
+    <div class="rowb end" style="margin-top:20px"><button class="primary" data-act="closeModal">Got it</button></div>`;
+  $('#modal').classList.remove('hidden');
+}
+
+/* Compares each deck's stage with the last stage seen in this browser, then shows pop-ups for promotions */
+function checkPromotions() {
+  if (isAdmin() || !S.data || !S.data.decks) return;
+  let prev = null;
+  try { prev = JSON.parse(localStorage.getItem(promoKey()) || 'null'); } catch (e) {}
+  const now = Object.fromEntries(S.data.decks.map(d => [d.DeckID, d.stage]));
+  localStorage.setItem(promoKey(), JSON.stringify(now));
+  if (!prev) return; // first time in this browser: record the baseline only
+  const msgs = S.data.decks
+    .filter(d => PROMO_LEVEL[d.stage] && STAGE_RANK[d.stage] > (STAGE_RANK[prev[d.DeckID]] || 0))
+    .map(d => `Congrats! ${d.Name} deck is now level ${PROMO_LEVEL[d.stage]}! You can now open a new level 1 deck.`);
+  if (msgs.length) showPromo(msgs);
+}
 /* ---------- Boot ---------- */
 (function boot() {
   $('#apiUrl').value = localStorage.getItem(LS.api) || DEFAULT_API;
