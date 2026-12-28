@@ -86,11 +86,27 @@ function asgDeckView() {
 }
 
 /* Card wizard: Step 1 enters the question, Step 2 creates the answer and saves */
+/* One answer box per line. Same rule as parseWordsClient in the main script. */
+function parseBlocks(text) {
+  return String(text || '').split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+}
+/* Learner-style preview of the answer boxes */
+function asgBlocks(text) {
+  const boxes = parseBlocks(text);
+  if (!boxes.length) return '<span class="muted small">Answer boxes appear here</span>';
+  return `<div class="words" style="justify-content:flex-start;margin:0">${boxes.map(w => `<span class="word">${esc(w)}</span>`).join('')}</div>
+    <p class="muted small" style="margin:8px 0 0">${boxes.length} box${boxes.length === 1 ? '' : 'es'} (each box is scored separately)</p>`;
+}
 function asgWizard() {
   const w = ASG.wiz, d = ASG.lib.decks.find(x => x.DeckID === ASG.deckId);
   const step2 = w.step === 2;
   const input = step2
-    ? `<label>Answer: one box per line<textarea id="asgIn" rows="7" placeholder="Each line is one box. A box can be a word or a phrase.">${esc(w.back)}</textarea></label>`
+    ? `<label>Answer: one box per line<textarea id="asgIn" rows="7" placeholder="Each line is one box. A box can be a word or a phrase.">${esc(w.back)}</textarea></label>
+       <div class="preview" style="margin-top:16px">
+         <p class="eyebrow">Learner preview</p>
+         <div class="pv-front">${esc(w.front)}</div>
+         <div id="asgPreview">${asgBlocks(w.back)}</div>
+       </div>`
     : `<label>Question<input id="asgIn" value="${esc(w.front)}" placeholder="What the learner sees first"></label>`;
   const actions = step2
     ? `<button class="ghost" data-asg="wizBack">Back</button><button class="primary" data-asg="wizSave">Save & Continue</button>`
