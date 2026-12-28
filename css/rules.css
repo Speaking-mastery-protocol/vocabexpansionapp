@@ -65,3 +65,12 @@
 .rr-hint,.rr-cap{font-size:13px;color:#D9D6C8;text-align:center;margin:0}
 .rr-cap{margin-top:10px}
 @media (prefers-reduced-motion:reduce){.rr *{transition:none!important;animation:none!important}}
+button.rr-folder{font:inherit;cursor:pointer;min-height:44px;width:128px}
+button.rr-folder:disabled{cursor:default;opacity:.85}
+.rr-cd{display:grid;grid-template-columns:1fr 1fr;gap:8px;width:100%;max-width:360px}
+.rr-cdbox{min-height:44px;padding:12px;display:flex;align-items:center;justify-content:center;text-align:center;border:2px solid #D4AF61;border-radius:12px;background:rgba(27,36,19,.85);font-size:14px}
+.rr-cdbox.rr-hi{background:linear-gradient(#E6D6B8,#B08945);color:#1B2413;font-weight:700;box-shadow:0 0 18px rgba(212,175,97,.8)}
+.rr-cdbox.rr-wide{grid-column:1/-1}
+.rr-timer.rr-hi{box-shadow:0 0 24px rgba(212,175,97,.9)}
+.rr-timer.rr-off{opacity:.45}
+.rr-blk:disabled{cursor:default}
