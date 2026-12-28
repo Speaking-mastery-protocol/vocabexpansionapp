@@ -9,7 +9,6 @@
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/app.css?v=1">
 <link rel="stylesheet" href="css/rules.css?v=1">
-
 </head>
 <body>
 
@@ -1685,8 +1684,7 @@ function viewRules() {
     ${rrFlow(['Finish all cards', '<span class="rr-ok">Completed</span>'])}
     ${rrFlow(['Stop early', 'Progress saved', '<span class="rr-no">Incomplete</span>'])}`));
 
-  return `<style>${RR_CSS}</style>
-    <div class="rr">
+  return `<div class="rr">
       <h2>How the app works</h2>
       <p class="rr-intro">Tap a section to open it. Try the buttons and examples as you read.</p>
       ${s.join('')}
