@@ -67,8 +67,12 @@ function asgDeckView() {
   const cards = ASG.lib.cards.filter(c => c.DeckID === d.DeckID)
     .sort((a, b) => String(a.Front).localeCompare(String(b.Front)));
   const back = `<div class="rowb" style="margin-bottom:18px"><button class="ghost" data-asg="backBoard">← Assignments</button></div>`;
+  const header = `<div class="rowb" style="margin-bottom:14px">
+      <div class="rowb" style="gap:10px;justify-content:flex-start"><h1 style="margin:0">${esc(d.Name)}</h1>
+        <button class="icon" data-asg="renameDeck" data-id="${d.DeckID}" title="Rename deck" aria-label="Rename deck">${svg('edit')}</button></div>
+      ${cards.length ? asgToggle('cardMode', [['gallery', 'Gallery'], ['list', 'List']], ASG.cardMode) : ''}</div>`;
   if (!cards.length) {
-    return back + `<div class="asg-empty"><button class="primary lg" data-asg="newCard">Create a card</button></div>`;
+    return back + header + `<div class="asg-empty"><button class="primary lg" data-asg="newCard">Create a card</button></div>`;
   }
   const edit = c => `<button class="icon" data-asg="editCard" data-id="${c.CardID}" title="Edit card" aria-label="Edit card">${svg('edit')}</button>`;
   const body = ASG.cardMode === 'list'
@@ -79,10 +83,9 @@ function asgDeckView() {
         <span class="tile-name">${esc(c.Front)}</span>
         <span class="muted small">${c.WordCount} word${c.WordCount === 1 ? '' : 's'}</span>
         <div class="icons" style="margin-top:auto">${edit(c)}</div></div>`).join('')}</div>`;
-  return back + `<div class="rowb" style="margin-bottom:14px">
-      <h1 style="margin:0">${esc(d.Name)}</h1>${asgToggle('cardMode', [['gallery', 'Gallery'], ['list', 'List']], ASG.cardMode)}</div>
-    ${cards.length < ASG_MAX ? '<div style="margin-bottom:16px"><button class="primary" data-asg="newCard">Create a card</button></div>' : ''}
-    ${body}`;
+  return back + header
+    + (cards.length < ASG_MAX ? '<div style="margin-bottom:16px"><button class="primary" data-asg="newCard">Create a card</button></div>' : '')
+    + body;
 }
 
 /* Card wizard: Step 1 enters the question, Step 2 creates the answer and saves */
@@ -110,7 +113,7 @@ function asgWizard() {
     : `<label>Question<input id="asgIn" value="${esc(w.front)}" placeholder="What the learner sees first"></label>`;
   const actions = step2
     ? `<button class="ghost" data-asg="wizBack">Back</button><button class="primary" data-asg="wizSave">Save & Continue</button>`
-    : `<button class="ghost" data-asg="wizCancel">Cancel</button><button class="primary" data-asg="wizNext">Continue</button>`;
+    : `${w.id ? `<button class="ghost danger" data-asg="deleteCard" data-id="${esc(w.id)}">Delete card</button>` : ''}<button class="ghost" data-asg="wizCancel">Cancel</button><button class="primary" data-asg="wizNext">Continue</button>`;
   return `<div class="rowb" style="margin-bottom:18px"><button class="ghost" data-asg="wizCancel">← ${esc(d ? d.Name : 'Deck')}</button></div>
     <div class="panel asg-wiz">
       <p class="eyebrow">Step ${w.step} of 2 · ${step2 ? 'Create answer' : 'Enter question'}</p>
@@ -132,7 +135,7 @@ async function asgSaveCard() {
   if (ok) { ASG.wiz = null; renderView(); }
 }
 
-function asgClick(t) {
+async function asgClick(t) {
   const a = t.dataset.asg, id = t.dataset.id;
   switch (a) {
     case 'newTopic':
@@ -152,6 +155,18 @@ function asgClick(t) {
       const c = ASG.lib.cards.find(x => x.CardID === id);
       if (c) ASG.wiz = {step: 1, id: c.CardID, front: c.Front, back: c.Back};
       return renderView();
+    }
+    case 'renameDeck': {
+      const d = ASG.lib.decks.find(x => x.DeckID === id);
+      return admShowDialog(asgDialog('Rename deck',
+        `<form data-asg-form="renameDeck"><input type="hidden" name="id" value="${esc(id)}">
+          <label>Deck name<input name="name" required autofocus value="${esc(d ? d.Name : '')}"></label>${asgDlgBtns('Save name')}</form>`));
+    }
+    case 'deleteCard': {
+      if (!confirm('Delete this card from the library? Learners who already have a copy keep their progress.')) return;
+      const ok = await asgWrite('libDeleteCard', {id}, 'Card deleted');
+      if (ok) { ASG.wiz = null; renderView(); }
+      return;
     }
     case 'wizCancel': ASG.wiz = null; return renderView();
     case 'wizNext':
@@ -176,6 +191,8 @@ document.addEventListener('submit', async e => {
   const v = Object.fromEntries(new FormData(f));
   if (f.dataset.asgForm === 'topic') {
     if (await asgWrite('libSaveTopic', {name: v.name}, 'Topic created')) closeModal();
+  } else if (f.dataset.asgForm === 'renameDeck') {
+    if (await asgWrite('libRenameDeck', {id: v.id, name: v.name}, 'Deck renamed')) closeModal();
   } else if (f.dataset.asgForm === 'deck') {
     if (await asgWrite('libSaveDeck', {name: v.name, topicId: v.topicId}, 'Deck created')) closeModal();
   }
