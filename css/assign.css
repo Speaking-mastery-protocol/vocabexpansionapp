@@ -7,3 +7,8 @@
 .asg-empty{display:flex;justify-content:center;padding:48px 0}
 .asg-switch{display:inline-flex;gap:6px;flex-wrap:wrap}
 .asg-switch button{min-height:44px}
+.act-toggle{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;margin-top:28px;padding:8px 0;background:none;border:0;border-radius:0;box-shadow:none;text-align:left;color:inherit;cursor:pointer}
+.act-toggle:focus-visible{outline:2px solid #D4AF61;outline-offset:4px}
+.act-chev{display:inline-block;color:#D4AF61;font-size:18px;line-height:1;transition:transform .2s ease}
+.act-chev.open{transform:rotate(90deg)}
+@media (prefers-reduced-motion: reduce){.act-chev{transition:none}}
