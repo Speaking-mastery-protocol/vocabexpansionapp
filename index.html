@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/app.css?v=1">
-<link rel="stylesheet" href="css/rules.css?v=3">
+<link rel="stylesheet" href="css/rules.css?v=4">
 </head>
 <body>
 
@@ -1473,7 +1473,157 @@ function rrCheck(box) {
 }
 function rrSave(btn) { btn.textContent = 'Saved (demo)'; }
 
-/* ---------- The Rules tab ---------- */
+/***** Practice Session (interactive, local only, never writes) *****/
+const RR_DECKS = ['Behavior', 'Memory', 'Motivation'];
+const RR_PS_Q = 'What is habit formation?';
+const RRPS = { deck: null, stage: 'idle', marks: {}, tm: null };
+const rrPSfmt = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+const rrPSLive = () => !!document.getElementById('rrPSWrap');
+function rrPSStop() { clearInterval(RRPS.tm); clearTimeout(RRPS.tm); RRPS.tm = null; }
+
+function rrPSCount(active, showQ) {
+  const boxes = ['4', '3', '2', '1'].map(v => `<div class="rr-cdbox${String(active) === v ? ' rr-hi' : ''}">${v}</div>`).join('');
+  return `<div class="rr-cd">${boxes}${showQ ? `<div class="rr-cdbox rr-wide rr-hi">${RR_PS_Q}</div>` : ''}</div>`;
+}
+function rrPSCircles(a, b, phase) {
+  const c = (id, txt, on) => `<div class="rr-timer${on ? ' rr-hi' : ' rr-off'}" id="${id}">${txt}</div>`;
+  return `<div class="rr-row">${c('rrPS-read', a, phase === 'idle' || phase === 'read')}${c('rrPS-main', b, phase === 'idle' || phase === 'say')}</div>`;
+}
+
+function rrPracticeSession() {
+  rrPSStop();
+  RRPS.deck = null; RRPS.stage = 'idle'; RRPS.marks = {};
+  const picks = RR_DECKS.map(n => `<button class="rr-folder rr-dim rr-pick" data-d="${n}" aria-pressed="false" onclick="rrPSPick(this)"><span>${n}</span></button>`).join('');
+  const rows = [
+    srow('Choose a Deck and Start', 'Choose a deck to practise, then click <b>Start Session</b>.',
+      `<div class="rr-row">${picks}</div>
+       <button class="rr-btn" id="rrPS-start" disabled onclick="rrPSStart()">▶ Start Session</button>`),
+    srow('The Countdown', 'A countdown appears (4 – 3 – 2 – 1), then the first question.',
+      `<div id="rrPS-count">${rrPSCount(null, false)}</div>`),
+    srow('Read and Answer Out Loud', 'You have <b>4 seconds</b> to read the question. Then a <b>90-second</b> countdown starts. Say the answer out loud during that time.',
+      `<div id="rrPS-timer">${rrPSCircles('4 s', '1:30', 'idle')}</div>`),
+    srow('Confirm Your Answer', 'When you think you said it correctly, click <b>“I’ve said it!”</b>. If you don’t know it, try to remember. Don’t click before the 90-second countdown ends.',
+      `<button class="rr-btn" id="rrPS-said" disabled onclick="rrPSSaid()">✓ I’ve said it!</button>`),
+    srow('Check and Mark Your Answer', 'Click once on each block you retrieved. Click twice on each block you missed. Every block must be marked before you save.',
+      `<div id="rrPS-mark"><p class="rr-hint">The blocks appear when you click “I’ve said it!” or when the time runs out.</p></div>`),
+    srow('Continue the Session', 'Click <b>Show Next Card</b> to see the next card. Repeat until you’ve completed all cards in the deck.',
+      `<div id="rrPS-next"><button class="rr-btn" disabled>Show Next Card →</button></div>`)
+  ].join('');
+  return `<section class="rr-panel" id="rrPSWrap"><h3 class="rr-title">The Practice Session</h3>${rows}</section>`;
+}
+
+function rrPSPick(btn) {
+  if (RRPS.stage !== 'idle') return;
+  RRPS.deck = btn.dataset.d;
+  document.querySelectorAll('.rr-pick').forEach(b => {
+    const on = b === btn;
+    b.classList.toggle('rr-gold', on);
+    b.classList.toggle('rr-dim', !on);
+    b.setAttribute('aria-pressed', on);
+  });
+  document.getElementById('rrPS-start').disabled = false;
+}
+
+function rrPSStart() {
+  if (!RRPS.deck || RRPS.stage !== 'idle') return;
+  RRPS.stage = 'count';
+  document.getElementById('rrPS-start').disabled = true;
+  document.querySelectorAll('.rr-pick').forEach(b => b.disabled = true);
+  let n = 4;
+  const tick = () => {
+    if (!rrPSLive()) return rrPSStop();
+    if (n > 0) {
+      document.getElementById('rrPS-count').innerHTML = rrPSCount(n, false);
+      n--;
+      RRPS.tm = setTimeout(tick, 1000);
+    } else rrPSRead();
+  };
+  tick();
+}
+
+function rrPSRead() {
+  RRPS.stage = 'read';
+  document.getElementById('rrPS-count').innerHTML = rrPSCount(null, true);
+  document.getElementById('rrPS-timer').innerHTML = rrPSCircles('4 s', '1:30', 'read');
+  let s = 4;
+  RRPS.tm = setInterval(() => {
+    if (!rrPSLive()) return rrPSStop();
+    s--;
+    if (s > 0) document.getElementById('rrPS-read').textContent = `${s} s`;
+    else { rrPSStop(); rrPSSay(); }
+  }, 1000);
+}
+
+function rrPSSay() {
+  RRPS.stage = 'say';
+  document.getElementById('rrPS-timer').innerHTML = rrPSCircles('Done', '1:30', 'say');
+  document.getElementById('rrPS-said').disabled = false;
+  let s = 90;
+  RRPS.tm = setInterval(() => {
+    if (!rrPSLive()) return rrPSStop();
+    s--;
+    if (s > 0) document.getElementById('rrPS-main').textContent = rrPSfmt(s);
+    else { rrPSStop(); rrPSMark(true); }
+  }, 1000);
+}
+
+function rrPSSaid() {
+  if (RRPS.stage !== 'say') return;
+  rrPSStop();
+  rrPSMark(false);
+}
+
+function rrPSMark(timedOut) {
+  RRPS.stage = 'mark';
+  RRPS.marks = {};
+  document.getElementById('rrPS-said').disabled = true;
+  document.getElementById('rrPS-timer').innerHTML = rrPSCircles('Done', timedOut ? '0:00' : 'Done', null);
+  document.getElementById('rrPS-mark').innerHTML = `
+    <div class="rr-answer">${RR_BLOCKS.map((t, i) => `<button class="rr-blk" data-i="${i}" onclick="rrPSTap(${i})"><span class="rr-mk">▢</span><span>${t}</span></button>`).join('')}</div>
+    <p class="rr-hint" id="rrPS-hint">${timedOut ? 'Time is up. ' : ''}Click once for ✕ Missed, twice for ✓ Success.</p>
+    <button class="rr-btn" id="rrPS-save" disabled onclick="rrPSSave()">Save attempt</button>`;
+}
+
+/* Tap 1 = Missed (✕), tap 2 = Success (✓), tap 3 = Missed (✕) */
+function rrPSTap(i) {
+  if (RRPS.stage !== 'mark') return;
+  RRPS.marks[i] = RRPS.marks[i] === 'x' ? 'ok' : 'x';
+  rrPSPaint();
+}
+
+function rrPSPaint() {
+  document.querySelectorAll('#rrPS-mark .rr-blk').forEach(b => {
+    const v = RRPS.marks[b.dataset.i];
+    b.classList.toggle('rr-ok', v === 'ok');
+    b.classList.toggle('rr-no', v === 'x');
+    b.querySelector('.rr-mk').textContent = v === 'ok' ? '✓' : v === 'x' ? '✕' : '▢';
+  });
+  const done = RR_BLOCKS.every((_, i) => RRPS.marks[i]);
+  document.getElementById('rrPS-save').disabled = !done;
+  document.getElementById('rrPS-hint').textContent = done
+    ? 'All blocks marked. Save is ready.'
+    : 'Click once for ✕ Missed, twice for ✓ Success.';
+}
+
+function rrPSSave() {
+  if (RRPS.stage !== 'mark') return;
+  RRPS.stage = 'saved';
+  document.querySelectorAll('#rrPS-mark .rr-blk').forEach(b => b.disabled = true);
+  document.getElementById('rrPS-save').disabled = true;
+  document.getElementById('rrPS-hint').textContent = 'Saved (demo). Nothing is written.';
+  document.getElementById('rrPS-next').innerHTML = `<button class="rr-btn" onclick="rrPSNext()">Show Next Card →</button>`;
+}
+
+function rrPSNext() {
+  if (RRPS.stage !== 'saved') return;
+  RRPS.stage = 'done';
+  document.getElementById('rrPS-next').innerHTML = `<span class="rr-pill open">Completed</span><br><button class="rr-btn rr-ghost" onclick="rrPSReset()">↻ Try again</button>`;
+}
+
+function rrPSReset() {
+  document.getElementById('rrPSWrap').outerHTML = rrPracticeSession();
+}
+  /* ---------- The Rules tab ---------- */
 function viewRules() {
   const p = [];
 
@@ -1510,24 +1660,7 @@ function viewRules() {
     ])
   )));
 
-  p.push(rrPanel('The Practice Session',
-    srow('Choose a Deck and Start', 'Choose a deck to practise, then click <b>Start Session</b>.',
-      rrRow([rrFolder('Behavior', 'rr-gold'), rrFolder('Memory', 'rr-dim'), rrFolder('Motivation', 'rr-dim')]) +
-      `<button class="rr-btn">▶ Start Session</button>`) +
-    srow('The Countdown', 'A countdown appears (4 – 3 – 2 – 1), then the first question.',
-      rrFlow(['4', '3', '2', '1', 'What is habit formation?'], '›')) +
-    srow('Read and Answer Out Loud', 'You have <b>4 seconds</b> to read the question. Then a <b>90-second</b> countdown starts. Say the answer out loud during that time.',
-      rrRow([`<div class="rr-timer">4 s</div>`, `<div class="rr-timer">1:30</div>`])) +
-    srow('Confirm Your Answer', 'When you think you said it correctly, click <b>“I’ve said it!”</b>. If you don’t know it, try to remember. Don’t click before the 90-second countdown ends.',
-      `<button class="rr-btn">✓ I’ve said it!</button>`) +
-    srow('Check and Mark Your Answer', 'Click once on each block you retrieved. Click twice on each block you missed. Every block must be marked before you save.',
-      `<div class="rr-answer">
-        <div class="rr-blk rr-ok"><span class="rr-mk">✓</span><span>${RR_BLOCKS[0]}</span></div>
-        <div class="rr-blk rr-ok"><span class="rr-mk">✓</span><span>${RR_BLOCKS[1]}</span></div>
-        <div class="rr-blk rr-no"><span class="rr-mk">✕</span><span>${RR_BLOCKS[2]}</span></div></div>`) +
-    srow('Continue the Session', 'Click <b>Show Next Card</b> to see the next card. Repeat until you’ve completed all cards in the deck.',
-      `<button class="rr-btn">Show Next Card →</button>`)
-  ));
+p.push(rrPracticeSession());
 
   p.push(rrPanel('A Session, Step by Step', rrFlow([
     '<b>Go to Practice</b> and choose an open deck.',
