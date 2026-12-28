@@ -164,3 +164,35 @@ document.addEventListener('submit', async e => {
     if (await asgWrite('libSaveDeck', {name: v.name, topicId: v.topicId}, 'Deck created')) closeModal();
   }
 });
+/* Assigned Decks panel for a learner profile, grouped by topic */
+async function asgLoadLearnerDecks(userId) {
+  const host = document.getElementById('asgLD');
+  if (!host) return;
+  host.innerHTML = '<p class="muted">Loading…</p>';
+  let list;
+  try { list = await api('adminLearnerDecks', {userId}); }
+  catch (err) { host.innerHTML = `<p class="muted">${esc(err.message)}</p>`; return; }
+  if (!list.length) {
+    host.innerHTML = '<p class="muted">No assigned decks yet.</p>';
+    return;
+  }
+  const labels = {stage1: 'Level 1', stage2: 'Level 2', mastered: 'Mastered', empty: 'Empty'};
+  const byTopic = {};
+  list.forEach(d => (byTopic[d.topic] = byTopic[d.topic] || []).push(d));
+  host.innerHTML = Object.keys(byTopic).sort().map(t => `
+    <div class="panel" style="margin-bottom:16px">
+      <div class="rowb" style="margin-bottom:10px"><strong class="asg-col-title">${esc(t)}</strong>
+        <span class="muted small">${byTopic[t].length}</span></div>
+      <div class="list">${byTopic[t].map(d => `<div class="row-item">
+        <span style="min-width:0"><strong>${esc(d.name)}</strong>
+        <span class="muted small block">${d.count} card${d.count === 1 ? '' : 's'} · ${labels[d.stage] || d.stage}${d.open ? ' · Open' : ''}</span></span>
+      </div>`).join('')}</div>
+    </div>`).join('');
+}
+
+document.addEventListener('input', e => {
+  if (e.target.id !== 'asgIn' || !ASG.wiz || ASG.wiz.step !== 2) return;
+  ASG.wiz.back = e.target.value;
+  const p = document.getElementById('asgPreview');
+  if (p) p.innerHTML = asgBlocks(ASG.wiz.back);
+});
