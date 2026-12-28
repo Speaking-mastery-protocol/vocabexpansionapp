@@ -9,6 +9,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/app.css?v=1">
 <link rel="stylesheet" href="css/rules.css?v=4">
+<link rel="stylesheet" href="css/assign.css?v=1">
 </head>
 <body>
 
@@ -71,7 +72,7 @@
   </svg>
   <span class="label">Loading</span>
 </div>
-
+<script src="js/assign.js?v=1"></script>
 <script>
 /* Paste your Apps Script Web app URL here so learners don't have to type it. */
 const DEFAULT_API = '';
@@ -195,7 +196,7 @@ async function enter() {
   $('#login').classList.add('hidden'); $('#app').classList.remove('hidden');
   $('#who').textContent = S.name + (isAdmin() ? ' · admin' : '');
   const tabs = isAdmin()
-    ? [['new', 'New Learner'], ['learners', 'Learners']]
+    ? [['new', 'New Learner'], ['learners', 'Learners'], ['assignments', 'Assignments']]
     : [['practice', 'Practice'], ['rules', 'Rules'], ['decks', 'Decks'], ['activity', 'Activity'], ['progress', 'Progress']];
   $('#nav').innerHTML = tabs.map(([v, l]) => `<button data-view="${v}">${l}</button>`).join('');
   S.view = isAdmin() ? 'learners' : 'practice';
@@ -1053,6 +1054,7 @@ function qaPanel(c, attempts) {
 function renderAdmin() {
   const main = $('#main');
   if (S.view === 'new') { main.innerHTML = viewNewLearner(); return; }
+  if (S.view === 'assignments') { main.innerHTML = asgView(); return; }
   if (S.adminTarget) { main.innerHTML = viewLearner(); return; }
   main.innerHTML = viewLearners();
 }
