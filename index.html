@@ -72,7 +72,7 @@
   </svg>
   <span class="label">Loading</span>
 </div>
-<script src="js/assign.js?v=4"></script>
+<script src="js/assign.js?v=5"></script>
 <script>
 /* Paste your Apps Script Web app URL here so learners don't have to type it. */
 const DEFAULT_API = '';
@@ -196,7 +196,7 @@ async function enter() {
   $('#login').classList.add('hidden'); $('#app').classList.remove('hidden');
   $('#who').textContent = S.name + (isAdmin() ? ' · admin' : '');
   const tabs = isAdmin()
-    ? [['new', 'New Learner'], ['learners', 'Learners'], ['assignments', 'Assignments']]
+    ? [['new', 'New Learner'], ['learners', 'Learners'], ['assignments', 'Assignments'], ['suggestions', 'Suggestions']]
     : [['practice', 'Practice'], ['rules', 'Rules'], ['decks', 'Decks'], ['activity', 'Activity'], ['progress', 'Progress']];
   $('#nav').innerHTML = tabs.map(([v, l]) => `<button data-view="${v}">${l}</button>`).join('');
   S.view = isAdmin() ? 'learners' : 'practice';
@@ -1055,6 +1055,7 @@ function renderAdmin() {
   const main = $('#main');
   if (S.view === 'new') { main.innerHTML = viewNewLearner(); return; }
   if (S.view === 'assignments') { main.innerHTML = asgView(); return; }
+  if (S.view === 'suggestions') { main.innerHTML = sugView(); return; }
   if (S.adminTarget) {
     main.innerHTML = viewLearner();
     if (ADM.tab === 'assigned' && S.data) asgLoadLearnerDecks(S.adminTarget.id);
