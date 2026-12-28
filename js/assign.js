@@ -165,6 +165,7 @@ document.addEventListener('submit', async e => {
   }
 });
 /* Assigned Decks panel for a learner profile, grouped by topic */
+/* Assigned Decks panel for a learner profile, grouped by topic */
 async function asgLoadLearnerDecks(userId) {
   const host = document.getElementById('asgLD');
   if (!host) return;
