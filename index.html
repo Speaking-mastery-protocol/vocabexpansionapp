@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/app.css?v=1">
-<link rel="stylesheet" href="css/rules.css?v=1">
+<link rel="stylesheet" href="css/rules.css?v=3">
 </head>
 <body>
 
@@ -1433,263 +1433,201 @@ function checkPromotions() {
 }
 /***** Rules tab *****/
 const RR_BLOCKS = ['A learned behavior', 'Repeated over time', 'Becomes automatic'];
-const RR_Q = 'What is habit formation?';
-let RR_T = null, RR_C = null;
 
-/* ---------- Helpers that build the illustrations ---------- */
-const rrPill = l => `<span class="rr-lv rr-l${l}">Level ${l}</span>`;
-const rrCardRow = lv => `<div class="rr-row">${lv.map((l, i) => `<div class="rr-card rr-l${l}"><span>Card ${i + 1}</span><b>Level ${l}</b></div>`).join('')}</div>`;
-const rrDeck = (name, lv) => `<div class="rr-deckwrap"><div class="rr-deck">Deck: ${name}</div>${rrCardRow(lv)}</div>`;
-const rrFlow = steps => `<div class="rr-flow">${steps.map(s => `<div class="rr-node">${s}</div>`).join('<div class="rr-arrow">→</div>')}</div>`;
-const rrLine = (tag, text, lvl) => `<div class="rr-line"><span class="rr-tag">${tag}</span><span class="rr-lt">${text}</span>${lvl ? rrPill(lvl) : ''}</div>`;
-const rrEx = (label, html) => `<button class="rr-ghost" data-l="${label}" onclick="rrToggleEx(this)">${label}</button><div class="rr-exbox" hidden>${html}</div>`;
-const rrSec = (n, title, body, open) => `<details class="rr-sec"${open ? ' open' : ''}><summary><span class="rr-num">${n}</span>${title}</summary><div class="rr-body">${body}</div></details>`;
-const rrTile = (name, lvl) => `<div class="rr-tile"><b>${name}</b>${rrPill(lvl)}</div>`;
-const rrTileLocked = () => `<div class="rr-tile rr-lock"><b>+ New deck</b><span>Locked until all decks are Level 3</span></div>`;
-const rrTileOpen = () => `<div class="rr-tile rr-open"><b>+ New deck</b><span>Allowed</span></div>`;
-const rrBlk = (t, i) => `<button class="rr-blk" data-s="" onclick="rrTap(this)"><span class="rr-mk">▢</span><span><span class="rr-tag">Block ${i + 1}</span> ${t}</span></button>`;
-const rrDemo = () => `<div class="rr-demo"><button class="rr-btn rr-start" onclick="rrStartDemo(this)">Start Session</button><div class="rr-stage"><p class="rr-sub">Press Start Session to try it.</p></div></div>`;
-const rrMarkDemo = () => `<div class="rr-demo"><p class="rr-sub">Try it. Tap each block.</p><div class="rr-blks">${RR_BLOCKS.map(rrBlk).join('')}</div><button class="rr-btn rr-save" disabled onclick="rrSave(this)">Save attempt</button><p class="rr-hint rr-sub">Mark every block before you save.</p></div>`;
+/* Building blocks */
+const rrPanel = (title, body) => `<section class="rr-panel"><h3 class="rr-title">${title}</h3>${body}</section>`;
+const rrCols = (left, right) => `<div class="rr-cols"><div>${left}</div><div>${right}</div></div>`;
+const rrChecks = items => `<ul class="rr-checks">${items.map(i => `<li>${i}</li>`).join('')}</ul>`;
+const rrLead = html => `<p class="rr-lead">${html}</p>`;
+const rrHl = t => `<span class="rr-hl">${t}</span>`;
+const rrPill = (cls, t) => `<span class="rr-pill ${cls}">${t}</span>`;
+const rrLv = l => `<span class="rr-lv rr-l${l}">Level ${l}</span>`;
+const rrFolder = (name, extra = '', badge = '') => `<div class="rr-folder ${extra}"><span>${name}</span>${badge}</div>`;
+const rrRow = (items, cls = '') => `<div class="rr-row ${cls}">${items.join('')}</div>`;
+const rrFlow = (steps, sep = '→') => `<div class="rr-flow">${steps.map(s => `<div class="rr-step">${s}</div>`).join(`<div class="rr-arr">${sep}</div>`)}</div>`;
+const rrCard = (t, sub = '') => `<div class="rr-card"><span>${t}</span>${sub}</div>`;
+const rrCardGrid = levels => rrRow(levels.map((l, i) => rrCard(`Card ${i + 1}`, rrLv(l))), 'rr-grid');
+const srow = (title, text, art) => `<div class="rr-srow"><div class="rr-stext"><h4>${title}</h4><p>${text}</p></div><div class="rr-sart">${art}</div></div>`;
 
-/* ---------- Interactive behaviour (inline handlers call these) ---------- */
-function rrToggleEx(btn) {
-  const box = btn.nextElementSibling;
-  box.hidden = !box.hidden;
-  btn.textContent = box.hidden ? btn.dataset.l : 'Hide example';
-}
-function rrStop() { clearInterval(RR_T); clearTimeout(RR_C); }
-function rrStartDemo(btn) {
-  const box = btn.closest('.rr-demo'), st = box.querySelector('.rr-stage');
-  rrStop(); btn.disabled = true;
-  let n = 4;
-  const count = () => {
-    if (n > 0) { st.innerHTML = `<div class="rr-big">${n}</div><p class="rr-sub">Get ready</p>`; n--; RR_C = setTimeout(count, 1000); }
-    else rrRead(box, st);
-  };
-  count();
-}
-function rrRead(box, st) {
-  let r = 4;
-  const read = () => {
-    if (r > 0) {
-      st.innerHTML = `<p class="rr-sub">Read the question. ${r}</p><p class="rr-q">${RR_Q}</p>`;
-      r--; RR_C = setTimeout(read, 1000);
-    } else rrTimer(box, st);
-  };
-  read();
-}
-function rrTimer(box, st) {
-  let s = 90;
-  st.innerHTML = `<p class="rr-q">${RR_Q}</p><p class="rr-sub">Say the answer out loud. Click “I’ve said it!” as soon as you have said it.</p><div class="rr-timer">1:30</div><button class="rr-btn" onclick="rrSaid(this)">I’ve said it!</button>`;
-  RR_T = setInterval(() => {
-    s--;
-    if (s <= 0) { rrStop(); rrAnswer(box, st, true); return; }
-    const el = st.querySelector('.rr-timer');
-    if (el) el.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-  }, 1000);
-}
-function rrSaid(btn) {
-  const box = btn.closest('.rr-demo');
-  rrStop();
-  rrAnswer(box, box.querySelector('.rr-stage'), false);
-}
-function rrAnswer(box, st, timedOut) {
-  box.querySelector('.rr-start').disabled = false;
-  st.innerHTML = `<p class="rr-q">${RR_Q}</p>
-    <p class="rr-sub">${timedOut ? 'Time is up. Mark the blocks you retrieved.' : 'Mark each block you retrieved.'}</p>
-    <div class="rr-blks">${RR_BLOCKS.map(rrBlk).join('')}</div>
+/* Marking demo (local only, never writes anywhere) */
+const rrBlk = t => `<button class="rr-blk" data-s="" onclick="rrTap(this)"><span class="rr-mk">▢</span><span>${t}</span></button>`;
+const rrDemo = () => `<div class="rr-demo">
+  <div class="rr-answer">${RR_BLOCKS.map(rrBlk).join('')}</div>
+  <div class="rr-actions">
+    <button class="rr-btn rr-ghost" onclick="rrMarkAll(this)">✓✓ Mark all</button>
     <button class="rr-btn rr-save" disabled onclick="rrSave(this)">Save attempt</button>
-    <p class="rr-hint rr-sub">Mark every block before you save.</p>`;
+  </div>
+  <p class="rr-hint">Tap a block once for ✕ Missed, twice for ✓ Success.</p></div>`;
+function rrSet(el, v) {
+  el.dataset.s = v;
+  el.querySelector('.rr-mk').textContent = v === 'ok' ? '✓' : v === 'x' ? '✕' : '▢';
+  el.classList.toggle('rr-ok', v === 'ok');
+  el.classList.toggle('rr-no', v === 'x');
 }
-/* Tap 1 = Missed (✕), tap 2 = Success (✓), tap 3 = Missed (✕) */
-function rrTap(el) {
-  const next = el.dataset.s === 'x' ? 'ok' : 'x';
-  el.dataset.s = next;
-  el.querySelector('.rr-mk').textContent = next === 'ok' ? '✓' : '✕';
-  rrCheck(el.closest('.rr-demo'));
-}
+function rrTap(el) { rrSet(el, el.dataset.s === 'x' ? 'ok' : 'x'); rrCheck(el.closest('.rr-demo')); }
+function rrMarkAll(btn) { const box = btn.closest('.rr-demo'); box.querySelectorAll('.rr-blk').forEach(b => rrSet(b, 'ok')); rrCheck(box); }
 function rrCheck(box) {
-  if (!box) return;
-  const all = [...box.querySelectorAll('.rr-blk')];
-  const done = all.length > 0 && all.every(b => b.dataset.s);
-  const sv = box.querySelector('.rr-save');
-  if (sv) sv.disabled = !done;
-  const hint = box.querySelector('.rr-hint');
-  if (hint) hint.textContent = done ? 'All blocks marked. In the app, you can save now.' : 'Mark every block before you save.';
+  const done = [...box.querySelectorAll('.rr-blk')].every(b => b.dataset.s);
+  box.querySelector('.rr-save').disabled = !done;
+  box.querySelector('.rr-hint').textContent = done ? 'All blocks marked. Save is ready.' : 'Tap a block once for ✕ Missed, twice for ✓ Success.';
 }
-function rrSave(btn) {
-  const hint = btn.closest('.rr-demo').querySelector('.rr-hint');
-  if (hint) hint.textContent = 'Demo only. In the app, this saves and shows the next card.';
-}
+function rrSave(btn) { btn.textContent = 'Saved (demo)'; }
 
 /* ---------- The Rules tab ---------- */
 function viewRules() {
-  const s = [];
+  const p = [];
 
-  s.push(rrSec(1, 'The basics', `
-    <p>You practice <b>retrieving words</b>. You use the <b>index card method</b>: you read the front of a card, say the answer out loud, then check yourself.</p>
-    ${rrFlow(['<b>Topic</b><br>e.g. Psychology', '<b>Deck</b><br>a sub-topic, e.g. Behavior', '<b>Cards</b><br>question on the front, answer on the back'])}
-    <ul>
-      <li>First, create a <b>topic</b>. It can be anything, like Psychology, Marketing or Music.</li>
-      <li>Then create a <b>deck</b> inside it. A deck is a sub-topic, like a folder.</li>
-      <li>Then create <b>cards</b> inside the deck. The front is your question or statement, which is your idea. The back is your answer or explanation, which is your thought once it is formulated.</li>
-      <li>The answer is split into <b>blocks</b>, one per line. A block can be one word, or a group of words.</li>
-    </ul>
-    <div class="rr-row">
-      <div class="rr-cmp"><span class="rr-tag">WORD</span><p>One word on its own line.</p><span class="rr-chip">Enunciation</span></div>
-      <div class="rr-cmp"><span class="rr-tag">BLOCK</span><p>A group of words on one line.</p><span class="rr-chip">Clearly articulating</span></div>
-    </div>
-    <p class="rr-sub">Example card: <b>${RR_Q}</b> The answer has these blocks:</p>
-    <div class="rr-row">${RR_BLOCKS.map((t, i) => `<span class="rr-chip"><span class="rr-tag">Block ${i + 1}</span> ${t}</span>`).join('')}</div>`, true));
+  p.push(rrPanel('The Basics', rrCols(
+    rrLead(`You are practicing ${rrHl('retrieving words.')}`) + `<div class="rr-bubble">Word</div>`,
+    rrLead(`To do this, you are using ${rrHl('the index card method.')}`) +
+    rrRow([
+      `<div><span class="rr-tag">Front (Question)</span><div class="rr-index">Meaning of “abundant”?</div></div>`,
+      `<div><span class="rr-tag">Back (Answer)</span><div class="rr-index">Very large in quantity.</div></div>`
+    ])
+  )));
 
-  s.push(rrSec(2, 'A practice session, step by step', `
-    <p>A session practices <b>every card in the deck</b>, one after another. Level 3 cards from the same deck can be added on top (see section 6).</p>
-    ${rrFlow(['Choose an open deck', 'Start Session', '4-3-2-1 countdown', 'Read the question (4 seconds)', 'Say the answer (timer runs)', 'Click “I’ve said it!”', 'Mark each block', 'Save attempt', 'Show Next Card'])}
-    <ul>
-      <li>Choose an open deck, then click <b>Start Session</b>.</li>
-      <li>A 4-3-2-1 countdown appears, then the first question.</li>
-      <li>You have 4 seconds to read the question. Then the timer starts. Level 1 cards have a 90-second countdown. Level 2 and Level 3 cards run against your time goal.</li>
-      <li>Say the answer out loud. When you think you said it correctly, click <b>“I’ve said it!”</b> straight away, even if the timer has not finished.</li>
-      <li>If you don’t know the answer, keep trying. Don’t click the button before the time runs out.</li>
-      <li>The answer appears. Mark each block (see section 3), then click <b>Save attempt</b> and <b>Show Next Card</b>.</li>
-      <li>When the last card is done, the session ends.</li>
-    </ul>
-    <p>Try a full card below:</p>
-    ${rrDemo()}`));
+  p.push(rrPanel('1. Create a Topic', rrCols(
+    rrLead(`First, you have to create a ${rrHl('topic.')}`) + `<p>This can be anything, like Psychology, Marketing, Music, etc.</p>`,
+    rrRow([rrFolder('Marketing', 'rr-dim'), rrFolder('Psychology', 'rr-hi'), rrFolder('Music', 'rr-dim')])
+  )));
 
-  s.push(rrSec(3, 'Marking blocks', `
-    <div class="rr-legend">
-      <span>▢ <b>Not marked yet</b></span>
-      <span class="rr-no">✕ Missed (1 tap)</span>
-      <span class="rr-ok">✓ Success (2 taps)</span>
-    </div>
-    <ul>
-      <li>Tap a block <b>once</b> to mark it <b>Missed</b> (✕).</li>
-      <li>Tap it <b>again</b> to mark it <b>Success</b> (✓).</li>
-      <li>Tap a third time and it goes back to Missed.</li>
-      <li>Use <b>Mark all retrieved</b> to set every block to Success.</li>
-      <li>You can’t save until every block is marked.</li>
-    </ul>
-    ${rrMarkDemo()}`));
+  p.push(rrPanel('2. Create Your Deck', rrCols(
+    rrLead(`Then, you create your ${rrHl('deck.')}`) + `<p>A deck is a sub-topic.</p>
+      <div class="rr-pills-col"><span class="rr-tagbox">Topic = Psychology</span><span class="rr-tagbox">Sub-topic = Behavior</span></div>`,
+    rrRow([rrFolder('Behavior', 'rr-gold')])
+  )));
 
-  s.push(rrSec(4, 'When a card counts as a success', `
-    <p>A card counts as a success only when <b>all three</b> are true:</p>
-    <ul>
-      <li><span class="rr-ok">✓</span> Every block is retrieved.</li>
-      <li><span class="rr-ok">✓</span> You finish in time.</li>
-      <li><span class="rr-ok">✓</span> The timer doesn’t run out.</li>
-    </ul>
-    <p class="rr-sub">Level 1 time limit: 90 seconds. Level 2 and Level 3 time limit: your time goal.</p>`));
+  p.push(rrPanel('3. Create Cards Inside the Deck', rrCols(
+    rrChecks([
+      'Cards live in decks. A deck is a group of cards, like a folder.',
+      'On the front side, you create a <b>question / statement</b>. This represents your idea / intention.',
+      'On the back side, you write the <b>answer / explanation</b>. This represents your thought once it’s formulated.',
+      'The answer is split into <b>blocks, one per line</b>. In a block, you can put only 1 word, or a group of words.'
+    ]),
+    rrRow([
+      `<div><span class="rr-tag">Front (Question / Statement)</span><div class="rr-index">What is habit formation?</div></div>`,
+      `<div><span class="rr-tag">Back (Answer / Explanation)</span><div class="rr-index rr-list">${RR_BLOCKS.map(t => `<span>• ${t}</span>`).join('')}</div></div>`
+    ])
+  )));
 
-  s.push(rrSec(5, 'Card levels', `
-    <p>When you create a card, it starts at <b>Level 1</b>. Your sessions move it up or down.</p>
-    <div class="rr-ladder">
-      <div class="rr-step rr-l1"><b>Level 1 · Build</b><br>Say all the blocks within 90 seconds.<br>Two successes in a row → Level 2.<br>A wrong answer resets your run.</div>
-      <div class="rr-step rr-l2"><b>Level 2 · Speed</b><br>You set a time goal for the card.<br>Two successes in a row within your goal → Level 3.<br>A miss resets your run.</div>
-      <div class="rr-step rr-l3"><b>Level 3 · Maintenance</b><br>The card shows up at random in your practice sessions.<br>Two misses in a row → back to Level 2.</div>
-    </div>
-    ${rrEx('Show example: Card A', `
-      <p><b>Card A</b> is a Level 1 card you created this morning.</p>
-      ${rrLine('Today', 'All blocks right (1 of 2)', 1)}
-      ${rrLine('Tomorrow', 'All blocks right again (2 of 2)', 2)}
-      <p class="rr-sub">Card A moves to Level 2.</p>
-    `)}
-    ${rrEx('Show example: Card B', `
-      <p><b>Card B</b> is a Level 1 card you created 2 days ago.</p>
-      ${rrLine('2 days ago', 'All blocks right (1 of 2)', 1)}
-      ${rrLine('Yesterday', 'Two blocks missed. The run resets (0 of 2)', 1)}
-      ${rrLine('Today', 'All blocks right (1 of 2)', 1)}
-      ${rrLine('Tomorrow', 'All blocks right again (2 of 2)', 2)}
-      <p class="rr-sub">Card B needs two sessions in a row to move up, so it stays at Level 1 until tomorrow.</p>
-    `)}
-    ${rrEx('Show example: time goal', `
-      <p><b>Card C</b> reached Level 2. You decide that you must retrieve every block within <b>10 seconds</b>. That is the time goal.</p>
-      ${rrLine('Next session', 'All blocks right in 8 seconds (1 of 2)', 2)}
-      ${rrLine('Following session', 'All blocks right in 9 seconds (2 of 2)', 3)}
-    `)}`));
+  p.push(rrPanel('The Practice Session',
+    srow('Choose a Deck and Start', 'Choose a deck to practise, then click <b>Start Session</b>.',
+      rrRow([rrFolder('Behavior', 'rr-gold'), rrFolder('Memory', 'rr-dim'), rrFolder('Motivation', 'rr-dim')]) +
+      `<button class="rr-btn">▶ Start Session</button>`) +
+    srow('The Countdown', 'A countdown appears (4 – 3 – 2 – 1), then the first question.',
+      rrFlow(['4', '3', '2', '1', 'What is habit formation?'], '›')) +
+    srow('Read and Answer Out Loud', 'You have <b>4 seconds</b> to read the question. Then a <b>90-second</b> countdown starts. Say the answer out loud during that time.',
+      rrRow([`<div class="rr-timer">4 s</div>`, `<div class="rr-timer">1:30</div>`])) +
+    srow('Confirm Your Answer', 'When you think you said it correctly, click <b>“I’ve said it!”</b>. If you don’t know it, try to remember. Don’t click before the 90-second countdown ends.',
+      `<button class="rr-btn">✓ I’ve said it!</button>`) +
+    srow('Check and Mark Your Answer', 'Click once on each block you retrieved. Click twice on each block you missed. Every block must be marked before you save.',
+      `<div class="rr-answer">
+        <div class="rr-blk rr-ok"><span class="rr-mk">✓</span><span>${RR_BLOCKS[0]}</span></div>
+        <div class="rr-blk rr-ok"><span class="rr-mk">✓</span><span>${RR_BLOCKS[1]}</span></div>
+        <div class="rr-blk rr-no"><span class="rr-mk">✕</span><span>${RR_BLOCKS[2]}</span></div></div>`) +
+    srow('Continue the Session', 'Click <b>Show Next Card</b> to see the next card. Repeat until you’ve completed all cards in the deck.',
+      `<button class="rr-btn">Show Next Card →</button>`)
+  ));
 
-  s.push(rrSec(6, 'Level 3 cards in a session', `
-    <p>Every session practices <b>all the cards in the deck</b>.</p>
-    <p>If the deck is not Level 3 yet, up to <b>3 Level 3 cards</b> from the same deck are added <b>on top</b>, picked at random.</p>
-    <p class="rr-sub">A Level 3 deck practices all of its cards. No extra cards are added.</p>
-    ${rrEx('Show example: 10 cards and 3 on top', `
-      <p>The deck has 10 cards, and 3 of them are Level 3. So 3 Level 3 cards are added on top, and the session has 13 cards.</p>
-      ${rrDeck('Psychology', [1, 2, 2, 1, 2, 3, 3, 3, 2, 2])}
-      <p class="rr-sub">Added on top:</p>
-      ${rrCardRow([3, 3, 3])}
-    `)}
-    ${rrEx('Show example: Level 3 deck', `
-      <p>All 10 cards are Level 3. The session has 10 cards and no extras.</p>
-      ${rrDeck('Psychology', [3, 3, 3, 3, 3, 3, 3, 3, 3, 3])}
-    `)}`));
+  p.push(rrPanel('A Session, Step by Step', rrFlow([
+    '<b>Go to Practice</b> and choose an open deck.',
+    '<b>Start the session.</b> You get your cards for the round, plus up to 3 Level 3 cards.',
+    '<b>Work through each card.</b> Level 1: a 90-second countdown. Level 2 and 3: a timer against your time goal.',
+    '<b>Mark each block</b> Retrieved or Missed, then click <b>Save attempt</b>.',
+    '<b>The session ends</b> when all cards are done.<br><span class="rr-pill open">Session Complete</span>'
+  ])));
 
-  s.push(rrSec(7, 'Deck levels', `
-    <p>A deck’s level depends on its cards.</p>
-    <ul>
-      <li><b>Level 1 deck:</b> at least one card is still at Level 1.</li>
-      <li><b>Level 2 deck:</b> every card is at Level 2 or higher.</li>
-      <li><b>Level 3 deck (Mastered):</b> every card is at Level 3.</li>
-    </ul>
-    ${rrEx('Show example: Level 1 deck', `
-      <p>Cards 1 to 9 are Level 2. Card 10 is Level 1. The deck is <b>Level 1</b>. It becomes Level 2 when card 10 reaches Level 2.</p>
-      ${rrDeck('Psychology', [2, 2, 2, 2, 2, 2, 2, 2, 2, 1])}
-    `)}
-    ${rrEx('Show example: Level 2 deck', `
-      <p>Cards 1 to 9 are Level 3. Card 10 is Level 2. The deck is <b>Level 2</b>. It becomes Level 3 when all 10 cards are Level 3.</p>
-      ${rrDeck('Psychology', [3, 3, 3, 3, 3, 3, 3, 3, 3, 2])}
-    `)}
-    ${rrEx('Show example: Level 3 deck', `
-      <p>All 10 cards are Level 3. The deck is <b>Level 3 (Mastered)</b>.</p>
-      ${rrDeck('Psychology', [3, 3, 3, 3, 3, 3, 3, 3, 3, 3])}
-    `)}`));
+  p.push(rrPanel('Marking Words', rrCols(
+    rrChecks([
+      'Tap a block once to mark it <b>Missed (✕)</b>.',
+      'Tap again to mark it <b>Success (✓)</b>.',
+      'Use <b>Mark all</b> to set every block to Success.',
+      'You can’t save until every block is marked.'
+    ]),
+    rrDemo()
+  )));
 
-  s.push(rrSec(8, 'Decks: how many and which are open', `
-    <ul>
-      <li>You can create up to <b>3 decks</b>.</li>
-      <li>You can only create new decks when <b>all your existing decks are Level 3</b>.</li>
-      <li>To practice a deck, it must be <b>open</b>.</li>
-      <li>A deck needs at least one card before it can be opened.</li>
-      <li>Once a deck is Level 3 (Mastered), it <b>closes automatically</b>.</li>
-    </ul>
-    <p><b>Today</b></p>
-    <div class="rr-row">${rrTile('Psychology', 1)}${rrTile('Marketing', 2)}${rrTile('Music', 1)}${rrTileLocked()}</div>
-    <p><b>Later, when all 3 are Level 3</b></p>
-    <div class="rr-row">${rrTile('Psychology', 3)}${rrTile('Marketing', 3)}${rrTile('Music', 3)}${rrTileOpen()}</div>
-    <p class="rr-sub">If you try to create a deck before all decks are Level 3, a pop-up reminds you to focus on your existing decks first.</p>`));
+  p.push(rrPanel('A Card Counts as a Success Only When',
+    `<div class="rr-flow">
+      <div class="rr-step">Every block is <b>Retrieved</b>.</div><div class="rr-arr">+</div>
+      <div class="rr-step">You <b>finish in time</b>.</div><div class="rr-arr">+</div>
+      <div class="rr-step">The timer <b>didn’t run out</b>.</div><div class="rr-arr">=</div>
+      <div class="rr-step rr-hi">Card Success</div></div>`));
 
-  s.push(rrSec(9, 'The Lost Cards deck', `
-    <p>If you delete a deck, its cards move to <b>Lost Cards</b>.</p>
-    ${rrFlow(['Deck “Music” is deleted', 'Its cards move to <b>Lost Cards</b>', 'Move them into a deck to practice them'])}
-    <ul>
-      <li>Lost Cards can’t be opened.</li>
-      <li>Lost Cards doesn’t count toward your 3 decks.</li>
-    </ul>`));
+  p.push(rrPanel('Card Levels', `
+    ${rrFlow([
+      `${rrLv(1)}<b>Build</b><br>Say all blocks within 90 seconds. Two successes in a row move the card to Level 2. A wrong answer resets your run.`,
+      `${rrLv(2)}<b>Speed</b><br>You set a time goal for the card. Two successes in a row within your goal move it to Level 3.`,
+      `${rrLv(3)}<b>Maintenance</b><br>The card shows up at random in your practice sessions. Two misses in a row move it back to Level 2.`
+    ])}
+    <p class="rr-cap">Example: Card A is a Level 1 card. All blocks right today, and again tomorrow, so it moves to Level 2.</p>`));
 
-  s.push(rrSec(10, 'One session per deck per day', `
-    <ul>
-      <li>You can do <b>one session per deck per day</b>.</li>
-      <li>Each deck has its own limit, so you can practice a different deck the same day.</li>
-      <li>The limit resets at <b>midnight (00:00)</b>.</li>
-    </ul>
-    <div class="rr-row"><div class="rr-tile"><b>Psychology</b><span class="rr-ok">✓ Practiced today</span></div><div class="rr-tile rr-open"><b>Marketing</b><span>Practice today</span></div></div>`));
+  p.push(rrPanel('Deck Levels',
+    srow('Level 1 deck', 'A deck’s level depends on its cards. At least one card is still at Level 1. Example: cards 1–9 are Level 2, and card 10 is Level 1.',
+      rrRow([rrFolder('Behavior', 'rr-dim', rrLv(1))]) + rrCardGrid([2, 2, 2, 2, 2, 2, 2, 2, 2, 1])) +
+    srow('Level 2 deck', 'Every card is at Level 2 or higher. Example: cards 1–9 are Level 3 and card 10 is Level 2. It becomes Level 3 when all 10 cards are Level 3.',
+      rrRow([rrFolder('Behavior', 'rr-dim', rrLv(2))]) + rrCardGrid([3, 3, 3, 3, 3, 3, 3, 3, 3, 2])) +
+    srow('Level 3 deck (Mastered)', 'Every card is at Level 3. This is a Mastered deck.',
+      rrRow([rrFolder('Behavior', 'rr-gold', rrLv(3) + rrPill('open', 'Mastered Deck'))]) + rrCardGrid([3, 3, 3, 3, 3, 3, 3, 3, 3, 3]))
+  ));
 
-  s.push(rrSec(11, 'Stopping early', `
-    <p>You can stop a session at any time with <b>Stop</b>. Your progress is saved.</p>
-    <ul>
-      <li>Cards you completed are saved.</li>
-      <li>The session is marked as <b>incomplete</b>.</li>
-      <li>Stopping still uses today’s session for that deck.</li>
-    </ul>
-    ${rrFlow(['Finish all cards', '<span class="rr-ok">Completed</span>'])}
-    ${rrFlow(['Stop early', 'Progress saved', '<span class="rr-no">Incomplete</span>'])}`));
+  p.push(rrPanel('Decks: How Many and Which Are Open', rrCols(
+    rrChecks([
+      'You can create up to <b>3 decks</b>.',
+      'You can only create new decks when <b>ALL YOUR EXISTING DECKS ARE LEVEL 3</b>.',
+      'To practice a deck, it must be <b>open</b>.',
+      'A deck needs at least one card before it can be opened.',
+      'Once a deck is Mastered, it <b>closes automatically</b>.'
+    ]),
+    `<span class="rr-box-title">Your Decks (Maximum: 3)</span>` +
+    rrRow([
+      rrFolder('Behavior', 'rr-dim', rrPill('open', 'Open')),
+      rrFolder('Memory', 'rr-dim', rrPill('open', 'Open')),
+      rrFolder('Motivation', 'rr-gold', rrLv(3) + rrPill('closed', 'Closed (Mastered)'))
+    ])
+  )));
 
-  return `<div class="rr">
-      <h2>How the app works</h2>
-      <p class="rr-intro">Tap a section to open it. Try the buttons and examples as you read.</p>
-      ${s.join('')}
-    </div>`;
+  p.push(rrPanel('The Lost Cards Deck', rrCols(
+    rrChecks([
+      'If you delete a deck, its cards move to <b>Lost Cards</b>.',
+      'Lost Cards can’t be opened.',
+      'Move its cards to a deck to practice them.'
+    ]),
+    rrRow([
+      rrFolder('Marketing', 'rr-dim'), `<span class="rr-arr">→</span>`,
+      rrFolder('Lost Cards', 'rr-lost'), `<span class="rr-arr">→</span>`,
+      rrFolder('Behavior', 'rr-dim')
+    ])
+  )));
+
+  p.push(rrPanel('One Session per Deck per Day', rrCols(
+    rrChecks([
+      'You can do <b>one session per deck per day</b>.',
+      'The limit resets at <b>midnight (00:00)</b>.',
+      'Each deck has its own limit, so you can practise a different deck the same day.'
+    ]),
+    rrRow([
+      rrFolder('Behavior', 'rr-dim', rrPill('open', '✓ Practiced today')),
+      rrFolder('Memory', 'rr-dim', rrPill('practice', '▶ Practice today')),
+      `<div class="rr-clock"><b>Resets at</b>00:00</div>`
+    ])
+  )));
+
+  p.push(rrPanel('Stopping Early', rrCols(
+    rrChecks([
+      'You can stop a session at any time.',
+      'Your progress is saved, but the session is marked as <b>incomplete</b>.'
+    ]),
+    rrRow([
+      `<button class="rr-btn rr-stop">■ Stop Session</button>`,
+      `<span class="rr-arr">→</span>`,
+      `<div class="rr-card rr-card-wide"><b>Session Incomplete</b></div>`
+    ])
+  )));
+
+  return `<div class="rr"><h2 class="rr-hero">How the app works</h2>${p.join('')}</div>`;
 }
-
+  
 /* ---------- Deck limits (learners) ---------- */
 const MAX_DECKS = 3;
 const userDecks = () => S.data.decks.filter(d => d.Name !== LOST);
