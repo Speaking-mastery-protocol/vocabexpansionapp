@@ -1117,6 +1117,17 @@ function activityTimeline() {
       <span class="meta">${timeOf(a.time)}</span>
     </div>`).join('')}</div>`).join('');
 }
+/* Collapsible Activity section. Open by default; state is kept for this session. */
+function actSection() {
+  const open = ADM.actOpen !== false;
+  const count = (S.activity || []).length;
+  return `<button class="act-toggle" data-adm="actToggle" aria-expanded="${open}">
+      <span class="act-chev ${open ? 'open' : ''}" aria-hidden="true">▸</span>
+      <span class="eyebrow" style="margin:0">Activity</span>
+      <span class="muted small">${count} entr${count === 1 ? 'y' : 'ies'}</span>
+    </button>
+    ${open ? activityTimeline() : ''}`;
+}
 /* Learners: gallery of names, with a list switch */
 
   function viewLearners() {
@@ -1129,7 +1140,7 @@ function activityTimeline() {
     ? `<div class="list">${list.map(u => `<button class="row-item" data-adm="openLearner" data-id="${u.UserID}"><strong>${esc(u.DisplayName)}</strong></button>`).join('')}</div>`
     : `<div class="grid">${list.map(u => `<button class="tile" data-adm="openLearner" data-id="${u.UserID}"><span class="tile-name">${esc(u.DisplayName)}</span></button>`).join('')}</div>`;
   return `<h1 style="margin-bottom:18px">Learners</h1>${admSwitch([['gallery', 'Gallery'], ['list', 'List']], mode, 'listMode')}${body}
-    <h2 class="section">Activity</h2>${activityTimeline()}`;
+    ${actSection()}`;
 }
 
 /* One learner: header, then four tabs */
@@ -1370,6 +1381,7 @@ async function admClick(e) {
   const go = () => renderView();
   switch (a) {
     case 'listMode': ADM.listMode = id; return go();
+    case 'actToggle': ADM.actOpen = ADM.actOpen === false; return go();
     case 'openLearner': {
       const u = (S.adminList || []).find(x => x.UserID === id);
       S.adminTarget = {id, name: u ? u.DisplayName : ''};
