@@ -1286,3 +1286,5 @@ Object.assign(ADMIN, {
     return {};
   }
 });
+/* Temporary stub until the Suggestions UI is added */
+function sugView() { return '<h1>Suggestions</h1><p class="muted">Coming next.</p>'; }
