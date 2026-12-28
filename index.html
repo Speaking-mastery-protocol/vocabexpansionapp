@@ -9,7 +9,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/app.css?v=1">
 <link rel="stylesheet" href="css/rules.css?v=4">
-<link rel="stylesheet" href="css/assign.css?v=1">
+<link rel="stylesheet" href="css/assign.css?v=2">
 </head>
 <body>
 
@@ -72,7 +72,7 @@
   </svg>
   <span class="label">Loading</span>
 </div>
-<script src="js/assign.js?v=1"></script>
+<script src="js/assign.js?v=2"></script>
 <script>
 /* Paste your Apps Script Web app URL here so learners don't have to type it. */
 const DEFAULT_API = '';
@@ -1055,7 +1055,11 @@ function renderAdmin() {
   const main = $('#main');
   if (S.view === 'new') { main.innerHTML = viewNewLearner(); return; }
   if (S.view === 'assignments') { main.innerHTML = asgView(); return; }
-  if (S.adminTarget) { main.innerHTML = viewLearner(); return; }
+  if (S.adminTarget) {
+    main.innerHTML = viewLearner();
+    if (ADM.tab === 'assigned' && S.data) asgLoadLearnerDecks(S.adminTarget.id);
+    return;
+  }
   main.innerHTML = viewLearners();
 }
 
@@ -1148,8 +1152,9 @@ function viewLearner() {
   const top = `<div class="rowb" style="margin-bottom:18px"><button class="ghost" data-adm="backLearners">← Learners</button></div>
     <h1>${esc(S.adminTarget.name)}</h1>`;
   if (!S.data) return top + '<p class="muted">Loading…</p>';
-  const body = {activity: actPage, decks: decksPage, progress: progPage, settings: settingsPage}[ADM.tab]();
-  return top + `<div style="margin:18px 0 22px">${admSwitch([['activity', 'Activity'], ['decks', 'Decks'], ['progress', 'Progress'], ['settings', 'Settings']], ADM.tab, 'ltab')}</div>` + body;
+  const body = {activity: actPage, decks: decksPage, progress: progPage, settings: settingsPage,
+    assigned: () => '<div id="asgLD"><p class="muted">Loading…</p></div>'}[ADM.tab]();
+  return top + `<div style="margin:18px 0 22px">${admSwitch([['activity', 'Activity'], ['decks', 'Decks'], ['progress', 'Progress'], ['settings', 'Settings'], ['assigned', 'Assigned Decks']], ADM.tab, 'ltab')}</div>` + body;
 }
 
 /* Shared session drill-down: session summary, then card list, then card results */
