@@ -129,7 +129,7 @@ async function asgSaveCard() {
   const w = ASG.wiz;
   if (!w.back.trim()) return toast('Add at least one answer box.');
   const ok = await asgWrite('libSaveCard', {id: w.id, deckId: ASG.deckId, front: w.front, back: w.back}, 'Card saved');
-  if (ok) { ASG.wiz = null; ASG.deckId = null; renderView(); }
+  if (ok) { ASG.wiz = null; renderView(); }
 }
 
 function asgClick(t) {
