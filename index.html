@@ -1428,7 +1428,7 @@ function checkPromotions() {
   if (!prev) return; // first time in this browser: record the baseline only
   const msgs = S.data.decks
     .filter(d => PROMO_LEVEL[d.stage] && STAGE_RANK[d.stage] > (STAGE_RANK[prev[d.DeckID]] || 0))
-    .map(d => `Congrats! ${d.Name} deck is now level ${PROMO_LEVEL[d.stage]}! You can now open a new level 1 deck.`);
+    .map(d => `Congrats! ${d.Name} deck is now Level ${PROMO_LEVEL[d.stage]}.`);
   if (msgs.length) showPromo(msgs);
 }
 /***** Rules tab: paste in place of the old viewRules(), RULES_CSS, ST and rl* helpers *****/
@@ -1656,7 +1656,8 @@ function viewRules() {
 
   s.push(rrSec(10, 'Open decks', `
     <ul>
-      <li>To practise a deck, it must be <b>open</b>.</li>
+      <li>Open a deck with the <b>Open deck</b> button on the Decks tab.</li>
+      <li>You can have up to <b>3 decks</b>, and all 3 can be open at the same time.</li>
       <li>A deck needs at least one card before it can be opened.</li>
       <li>A Level 3 deck stays available to practise.</li>
     </ul>`));
@@ -1711,10 +1712,8 @@ function showDeckLimit() {
 const TOUR_STEPS = [
   {title: 'Welcome', text: 'This short tour shows the main parts of Vocab Expansion Training. You can replay it at any time with the Tour button at the top of the page.'},
   {view: 'practice', pick: false, target: '#nav [data-view="practice"]', title: 'Practice', text: 'Practice is where you run a session. Choose a deck, then say each answer out loud before marking the words you recalled.'},
-  {view: 'practice', pick: true, target: '#sessCount', title: 'Cards per session', text: 'Choose how many cards to practise in one session. The recommended number is 7. Level 3 cards are added on top.'},
-  {title: 'During a session', text: 'Each card starts with a 4-3-2-1 countdown. Read the question aloud, say the answer, then stop the timer. Click each word you retrieved, then save the attempt.'},
-  {title: 'Keyboard shortcuts', text: 'Space starts or stops a card. Enter saves the attempt or moves to the next card. The keys 1 and 0 mark the next unmarked word as retrieved or missed.'},
-  {view: 'rules', target: '#nav [data-view="rules"]', title: 'Rules', text: 'The Rules tab explains how many decks you can open, how a second and third deck unlock, what Mastered decks do, and the one-session-per-day limit.'},
+  {title: 'During a session', text: 'Each card starts with a 4-3-2-1 countdown. Read the question aloud and say the answer. As soon as you have said it, tap "I\'ve said it!". If you cannot remember a word, keep trying until the countdown ends. Then mark each block you retrieved and save.'},
+  {view: 'rules', target: '#nav [data-view="rules"]', title: 'Rules', text: 'The Rules tab explains how cards move between Levels 1, 2 and 3, how many decks you can have, and the one-session-per-day limit. You can have up to 3 decks. A fourth deck can be created once all your decks are Level 3.'},
   {view: 'decks', target: '#nav [data-view="decks"]', title: 'Decks', text: 'Decks are grouped by topic. Click a deck to see its cards, and use the + at the bottom of a topic to add a new deck to it.'},
   {title: 'Adding cards', text: 'Open a deck and choose Add card. Enter a question, then type one answer box per line. A box can be a single word or a phrase, and each box is scored separately.'},
   {title: 'Moving cards', text: 'Open a deck and choose Add to a deck to see every deck as a column. Drag a card into another deck, or use the Move to menu on the card.'},
