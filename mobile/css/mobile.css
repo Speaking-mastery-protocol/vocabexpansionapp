@@ -1,0 +1,24 @@
+/* Additions for the phone app. The look comes from app.css, rules.css and assign.css. */
+button.pill{border:0;min-height:0;letter-spacing:0;font-weight:400;line-height:1.5}
+button.pill.error{background:#5a2f25}
+.steps{padding-left:22px;margin:16px 0 0}
+.steps li{margin-bottom:10px}
+.top{padding-top:max(12px,env(safe-area-inset-top))}
+main{padding-bottom:calc(80px + env(safe-area-inset-bottom))}
+.stage{padding-top:max(24px,env(safe-area-inset-top));padding-bottom:max(24px,env(safe-area-inset-bottom))}
+#toast{bottom:calc(24px + env(safe-area-inset-bottom))}
+.fab{bottom:calc(24px + env(safe-area-inset-bottom))}
+.pill,.user button{white-space:nowrap}
+@media(max-width:640px){
+  .top{gap:8px 10px}
+  .brand{width:100%;justify-content:space-between}
+  .logo{height:38px}
+  .tabs{width:100%;margin:0;flex-wrap:nowrap;justify-content:space-between;gap:2px;overflow-x:auto}
+  .tabs button{padding:8px 9px;font-size:13px;letter-spacing:0;white-space:nowrap}
+  .user{width:100%;gap:8px;flex-wrap:wrap}
+  .user button.ghost{min-height:36px;padding:6px 12px;font-size:13px}
+  #who{margin-left:auto}
+  .logincard .logo{height:86px}
+  .calword{display:none}
+  .calday button{text-align:center}
+}
