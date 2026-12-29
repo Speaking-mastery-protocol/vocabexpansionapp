@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/app.css?v=1">
+<link rel="stylesheet" href="css/app.css?v=2">
 <link rel="stylesheet" href="css/rules.css?v=4">
 <link rel="stylesheet" href="css/assign.css?v=2">
 </head>
@@ -1242,7 +1242,7 @@ function calendarPage() {
   const cells = Array(lead).fill('<div></div>');
   for (let d = 1; d <= days; d++) {
     const k = `${ym}-${pad(d)}`, xs = byDay[k] || [];
-    cells.push(`<div class="calday ${xs.length ? 'has' : ''}"><div class="muted small">${d}</div>${xs.length
+    cells.push(`<div class="calday ${xs.length ? 'has' : ''}" data-date="${k}"${k === todayLocal() ? ' aria-current="date"' : ''}><div class="muted small">${d}</div>${xs.length
       ? `<button class="ghost" data-adm="day" data-id="${k}">${xs.length} session${xs.length === 1 ? '' : 's'}</button>` : ''}</div>`);
   }
   const heads = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(w => `<div class="calhead">${w}</div>`).join('');
@@ -1250,6 +1250,9 @@ function calendarPage() {
       <h2 style="font-size:26px">${monthTitle(mv)}</h2><button class="ghost" data-adm="calMonth" data-id="1">→</button></div>
     <div class="calgrid">${heads}${cells.join('')}</div>`;
 }
+/* An app left open overnight moves the "today" circle when it is looked at again */
+document.addEventListener('visibilitychange', () => document.querySelectorAll('.calday').forEach(c =>
+  c.dataset.date === todayLocal() ? c.setAttribute('aria-current', 'date') : c.removeAttribute('aria-current')));
 function dayGallery(day) {
   const xs = S.data.sessions.filter(s => sDay(s) === day).sort((a, b) => Number(a.StartedAt) - Number(b.StartedAt));
   const head = admHead('dayBack', 'Calendar', fmtDay(day));
