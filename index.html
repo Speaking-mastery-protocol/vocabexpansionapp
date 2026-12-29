@@ -74,8 +74,8 @@
 </div>
 <script src="js/assign.js?v=6"></script>
 <script>
-/* Paste your Apps Script Web app URL here so learners don't have to type it. */
-const DEFAULT_API = '';
+/* The Apps Script Web app URL every device uses unless another one is entered under Server connection. */
+const DEFAULT_API = 'https://script.google.com/macros/s/AKfycbzkdjsyD9M1IEB0MM_rhME4xcfl1IRgf9qk1VCGPKAIZzzLqKdd5kWF9Rb1I0pkp_Tc/exec';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -177,7 +177,9 @@ function setTab(role) {
 $('#loginForm').onsubmit = async e => {
   e.preventDefault();
   const msg = $('#loginMsg'); msg.textContent = '';
-  const url = $('#apiUrl').value.trim(); if (url) localStorage.setItem(LS.api, url);
+  const url = $('#apiUrl').value.trim();
+  /* Save only a custom address, so devices follow DEFAULT_API if it changes */
+  if (url && url !== DEFAULT_API) localStorage.setItem(LS.api, url); else localStorage.removeItem(LS.api);
   const username = $('#lu').value.trim(), password = $('#lp').value;
   if (S.loginRole === 'learner' && !/^\d{5}$/.test(password)) { msg.textContent = 'Password must be exactly 5 digits.'; return; }
   pill('saving', 'Signing in…');
