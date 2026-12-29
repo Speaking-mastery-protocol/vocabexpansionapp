@@ -147,6 +147,7 @@ main{max-width:920px;margin:0 auto;padding:28px 24px 80px}
 .calhead{font-family:Montserrat,sans-serif;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--sub);text-align:center;padding:4px 0}
 .calday{background:var(--panel);border:1px solid var(--line);border-radius:10px;min-height:84px;padding:6px;font-size:13px;overflow:hidden}
 .calday.has{border-color:var(--antique)}
+.calday[aria-current] .muted{width:22px;height:22px;line-height:22px;border-radius:50%;background:var(--gold);color:var(--dark);font-weight:600;text-align:center;opacity:1} /* today */
 .calday button{width:100%;font-size:12px;padding:4px 6px;min-height:0;margin-top:4px;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .kanban{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 @media(max-width:720px){.kanban{grid-template-columns:1fr}}
