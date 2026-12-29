@@ -807,7 +807,7 @@ function nextCard() {
 async function finishRun() {
   const r = S.run; if (!r) return;
   try {
-    await api('finishSession', {sessionId: r.sessionId, partial: r.partial});
+    await api('finishSession', {sessionId: r.sessionId, partial: r.partial, Incomplete: r.partial}); /* Code.gs reads Incomplete */
     pill('saved', 'Saved');
   } catch (err) {
     pill(err.offline ? 'offline' : 'error', err.offline ? 'Offline' : 'Error');
