@@ -9,16 +9,49 @@ main{padding-bottom:calc(80px + env(safe-area-inset-bottom))}
 #toast{bottom:calc(24px + env(safe-area-inset-bottom))}
 .fab{bottom:calc(24px + env(safe-area-inset-bottom))}
 .pill,.user button{white-space:nowrap}
+h1,h2,h3,.prompt,.tile,.kcard,.dcard,.word,.row-item,.front-sm,.appname{overflow-wrap:anywhere}
+.calday{position:relative}
+.calday button::after{content:"";position:absolute;inset:0} /* the whole day can be tapped */
+@media(max-width:900px){.dcard select{font-size:16px;min-height:44px}} /* below 16px, iPhones zoom in on tap */
+
 @media(max-width:640px){
-  .top{gap:8px 10px}
+  /* The logo row and the account row scroll away; the tabs stay */
+  .top{gap:8px;top:-98px}
   .brand{width:100%;justify-content:space-between}
-  .logo{height:38px}
-  .tabs{width:100%;margin:0;flex-wrap:nowrap;justify-content:space-between;gap:2px;overflow-x:auto}
-  .tabs button{padding:8px 9px;font-size:13px;letter-spacing:0;white-space:nowrap}
-  .user{width:100%;gap:8px;flex-wrap:wrap}
+  .top .logo{height:38px}
+  .user{order:2;width:100%;gap:8px;flex-wrap:nowrap}
   .user button.ghost{min-height:36px;padding:6px 12px;font-size:13px}
-  #who{margin-left:auto}
-  .logincard .logo{height:86px}
+  #who{flex:1;min-width:0;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tabs{order:3;width:100%;overflow-x:auto;margin:0;flex-wrap:nowrap;justify-content:space-between;gap:0}
+  .tabs button{padding:8px clamp(4px,1.8vw,9px);font-size:clamp(11.5px,3.3vw,13px);letter-spacing:0;white-space:nowrap}
   .calword{display:none}
   .calday button{text-align:center}
+  h1{font-size:36px}
+  .sheet,.runCard{padding:20px 18px}
+  .stage{padding-left:14px;padding-right:14px}
+  .runCard{min-width:0}
+}
+@media(max-width:480px){.kanban{grid-template-columns:minmax(0,1fr)!important}.kanban .kcol{min-height:0}}
+/* Phones held sideways: the whole top bar scrolls away */
+@media(max-height:500px){.top{position:static}.stage{align-items:flex-start;padding-top:12px}.hero{padding-top:0}}
+
+/* Rules tab */
+@media(max-width:720px){
+  .rr{padding:16px 8px 24px}
+  .rr-panel{padding:24px 14px 18px;margin-top:30px}
+  .rr-title{position:static;transform:none;width:fit-content;max-width:100%;margin:-46px auto 18px;padding:6px 18px;white-space:normal;text-align:center;line-height:1.15;font-size:clamp(20px,6vw,26px)}
+  .rr-row.rr-grid{gap:6px;width:100%}
+  .rr-grid .rr-card{min-width:0;min-height:56px;padding:6px 2px;font-size:11px}
+  .rr-grid .rr-lv{padding:2px 5px;font-size:10px}
+  .rr-sart{min-width:0}
+  .rr-srow{grid-template-columns:minmax(0,1fr)}
+  .rr-timer{min-width:104px;min-height:104px}
+}
+@media(max-width:380px){
+  .pill{min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:11px;padding:4px 7px}.user button.ghost{flex-shrink:0}
+  .attrow summary{flex-direction:column;align-items:flex-start;gap:8px}
+  .brand{gap:4px}.top .logo{height:32px;margin:3px 0}
+  .appname{font-size:17px}
+  .user{gap:6px}.user button.ghost{padding:6px 9px;font-size:12px}
+  .rr-grid{gap:4px!important}.rr-grid .rr-card{font-size:10px;white-space:nowrap}.rr-grid .rr-lv{padding:2px 3px;font-size:9px}
 }
