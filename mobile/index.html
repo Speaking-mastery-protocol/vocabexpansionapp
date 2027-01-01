@@ -117,7 +117,7 @@ const isAdmin = () => S.role === 'admin';
 
 /* ---------- Loader ---------- */
 /* Actions that run in the background or during a session; no gear for these */
-const QUIET_ACTIONS = new Set(['saveAttempt']);
+const QUIET_ACTIONS = new Set(['saveAttempt', 'sugRunNow', 'sugList']);
 let busyCount = 0;
 function setBusy(on) {
   busyCount = Math.max(0, busyCount + (on ? 1 : -1));
@@ -415,7 +415,7 @@ function deckPage() {
   const openBtn = !ro && x.canOpen
     ? `<button class="primary" data-act="openDeck" data-id="${x.DeckID}">Open deck</button>` : '';
   const addBtn = ro ? '' : `<button data-act="newCard">Add card</button>`;
-  const delBtn = ro || x.Name === LOST ? '' : `<button class="ghost" data-act="delDeck" data-id="${x.DeckID}">Delete deck</button>`;
+  const delBtn = ro || x.Name === LOST || x.SourceDeckID ? '' : `<button class="ghost" data-act="delDeck" data-id="${x.DeckID}">Delete deck</button>`;
   const fab = ro ? '' : `<button class="primary lg fab" data-act="openBoard">Add to a deck</button>`;
   return `<div class="rowb" style="margin-bottom:18px"><button class="ghost" data-act="backDeck">${backLabel}</button>
       <div class="row">${openBtn}${addBtn}${delBtn}</div></div>
@@ -451,7 +451,7 @@ function boardView() {
 
 /* History */
 const dayKey = ms => { const t = new Date(Number(ms)); return `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`; };
-const deckName = id => { const x = S.data.decks.find(k => k.DeckID === id); return x ? x.Name : 'Deleted deck'; };
+const deckName = id => { const x = S.data.decks.find(k => k.DeckID === id); return x ? x.Name : ((S.data.hiddenDecks || []).find(k => k.DeckID === id) || {Name: 'Deleted deck'}).Name; };
 const cardOf = id => S.data.cards.find(c => c.CardID === id);
 const nowMonth = () => { const n = new Date(); return {y: n.getFullYear(), m: n.getMonth()}; };
 const shiftMonth = (mv, delta) => { const t = new Date(mv.y, mv.m + delta, 1); return {y: t.getFullYear(), m: t.getMonth()}; };
@@ -1460,7 +1460,7 @@ function checkPromotions() {
   let prev = null;
   try { prev = JSON.parse(localStorage.getItem(promoKey()) || 'null'); } catch (e) {}
   const now = Object.fromEntries(S.data.decks.map(d => [d.DeckID, d.stage]));
-  localStorage.setItem(promoKey(), JSON.stringify(now));
+  localStorage.setItem(promoKey(), JSON.stringify({...prev, ...now})); // keeps decks that are hidden for now
   if (!prev) return; // first time in this browser: record the baseline only
   const msgs = S.data.decks
     .filter(d => PROMO_LEVEL[d.stage] && STAGE_RANK[d.stage] > (STAGE_RANK[prev[d.DeckID]] || 0))
@@ -1802,7 +1802,7 @@ const MAX_DECKS = 3;
 const userDecks = () => S.data.decks.filter(d => d.Name !== LOST);
 const canCreateDeck = () => {
   const ds = userDecks();
-  return ds.length < MAX_DECKS || ds.every(d => d.stage === 'mastered');
+  return !S.data.noNewDecks && (ds.length < MAX_DECKS || ds.every(d => d.stage === 'mastered'));
 };
 const DECK_LIMIT_MSG = 'Focus on mastering all your existing decks before creating new ones.';
 function showDeckLimit() {

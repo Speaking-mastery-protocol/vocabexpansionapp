@@ -84,6 +84,7 @@ function createOffline(cfg) {
       case 'saveDeck': {
         const Name = must(String(p.name || '').trim(), 'Deck name is required.');
         const mine = st.decks.filter(d => d.Name !== LOST_DECK), info = evaluate(st);
+        if (st.noNewDecks) throw new Error(DECK_MSG);
         if (mine.length >= MAX_D && !mine.every(d => info[d.DeckID].stage === 'mastered')) throw new Error(DECK_MSG);
         if (p.topicId) must(st.topics.find(t => t.TopicID === p.topicId), 'Folder not found.');
         st.decks.push({DeckID: op.newId, TopicID: p.topicId || '', Name, CardLimit: MAX_C, Open: false, OpenedAt: '', CreatedAt: op.at});
@@ -104,6 +105,7 @@ function createOffline(cfg) {
       case 'deleteDeck': {
         const deck = deckOf(p.deckId);
         if (deck.Name === LOST_DECK) throw new Error('The Lost Cards deck cannot be deleted.');
+        if (deck.SourceDeckID) throw new Error('This deck was assigned to you, so it cannot be deleted.');
         let lost = st.decks.find(d => d.Name === LOST_DECK);
         if (!lost) {
           lost = {DeckID: op.newId, TopicID: '', Name: LOST_DECK, CardLimit: MAX_C, Open: false, OpenedAt: '', CreatedAt: op.at};
@@ -222,6 +224,8 @@ function createOffline(cfg) {
       topics: st.topics,
       decks: st.decks.map(d => ({...d, ...info[d.DeckID]})),
       cards: st.cards,
+      hiddenDecks: st.hiddenDecks || [],
+      noNewDecks: st.noNewDecks === true,
       sessions: st.sessions.concat(extra),
       attempts,
       attemptedToday: Object.fromEntries(st.sessions.filter(s => s.LocalDate === today).map(s => [s.DeckID, true])),
@@ -303,7 +307,7 @@ function createOffline(cfg) {
     const order = raw.sessions.slice().sort((a, b) => key(b).localeCompare(key(a)) || Number(b.StartedAt) - Number(a.StartedAt));
     const keep = new Set(order.filter((s, i) => i < OFFLINE_KEEP || key(s) === today).map(s => s.SessionID));
     const split = f => ({sessions: raw.sessions.filter(s => f(s.SessionID)), attempts: raw.attempts.filter(a => f(a.SessionID))});
-    db.base = {topics: raw.topics, decks: raw.decks, cards: raw.cards, ...split(id => keep.has(id))};
+    db.base = {topics: raw.topics, decks: raw.decks, cards: raw.cards, hiddenDecks: raw.hiddenDecks || [], noNewDecks: raw.noNewDecks === true, ...split(id => keep.has(id))};
     db.more = raw.sessions.length - keep.size;
     db.pulledAt = Date.now();
     write(db);
