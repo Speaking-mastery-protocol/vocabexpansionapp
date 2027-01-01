@@ -22,4 +22,4 @@ The first sign-in needs a connection.
 - `sw.js`: keeps the app's files on the phone. New files must be added to its list. Updates show the second time the app is opened.
 - The rest is a copy of the live app's screens. Changes to the live app are not copied here automatically.
 
-Tests: `node --test tests/offline.test.js` (runs against the real `Code.gs` with a simulated Sheet).
+Tests: `node --test tests/*.test.js` (runs against the real `Code.gs` with a simulated Sheet).

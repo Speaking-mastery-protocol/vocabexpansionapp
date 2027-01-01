@@ -16,3 +16,15 @@
 .asg-blk{display:inline-block;max-width:100%;padding:8px 12px;border:1px solid #D4AF61;border-radius:10px;background:#F5F3EA;color:#4A4F43;font-family:Montserrat,sans-serif;font-size:14px;line-height:1.3;overflow-wrap:anywhere}
 .asg-blk-empty{color:#D9D6C8;font-size:13px;font-style:italic}
 .asg-blk-mini{padding:4px 8px;font-size:12px}
+.asg-panes{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}
+.asg-pane{min-height:200px}
+.asg-pane .grid{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+.asg-drag{cursor:grab}
+.asg-minis{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+button.asg-mini{min-height:40px;min-width:40px;padding:6px 12px;font-size:13px}
+button.asg-on,.list button.row-item.asg-on{border:1px solid #D4AF61;background:#2A3620}
+.list button.row-item.asg-on{padding:14px 12px;border-radius:10px}
+.asg-opts{display:grid;gap:14px}
+label.asg-opt{display:flex;flex-direction:row;align-items:flex-start;gap:12px;cursor:pointer}
+label.asg-opt input{width:20px;height:20px;min-height:20px;margin:2px 0 0;flex:none;accent-color:#D4AF61}
+@media (max-width:720px){.asg-panes{grid-template-columns:1fr}}

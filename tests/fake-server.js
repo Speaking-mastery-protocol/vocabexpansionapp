@@ -1,8 +1,9 @@
 /* Runs the real apps-script/Code.gs against an in-memory spreadsheet, for tests only. */
 const fs = require('fs'), vm = require('vm'), path = require('path'), crypto = require('crypto');
 
-function createServer() {
-  const sheets = {}, props = {ADMIN_USERNAME: 'boss', ADMIN_PASSWORD: 'secret'};
+/* gemini(prompt) -> [status, answer object], for the suggestions */
+function createServer({gemini} = {}) {
+  const sheets = {}, props = {ADMIN_USERNAME: 'boss', ADMIN_PASSWORD: 'secret', GEMINI_API_KEY: gemini ? 'test' : ''}, triggers = [];
   const makeSheet = () => {
     const d = [];
     const sh = {
@@ -19,6 +20,12 @@ function createServer() {
   };
   const ctx = {
     console, Logger: {log() {}},
+    UrlFetchApp: {fetch: (url, o) => {
+      const [code, answer] = gemini(JSON.parse(o.payload).contents[0].parts[0].text, url);
+      return {getResponseCode: () => code, getContentText: () => JSON.stringify({candidates: [{content: {parts: [{text: JSON.stringify(answer)}]}}]})};
+    }},
+    ScriptApp: {getProjectTriggers: () => triggers, deleteTrigger: t => triggers.splice(triggers.indexOf(t), 1),
+      newTrigger: f => { const b = {timeBased: () => b, everyDays: () => b, atHour: () => b, create: () => triggers.push({getHandlerFunction: () => f})}; return b; }},
     Session: {getScriptTimeZone: () => 'UTC'},
     LockService: {getScriptLock: () => ({waitLock() {}, releaseLock() {}})},
     PropertiesService: {getScriptProperties: () => ({getProperty: k => props[k] || null, setProperty: (k, v) => { props[k] = v; }})},
@@ -33,6 +40,6 @@ function createServer() {
   vm.runInContext('setupSheets()', ctx);
   const call = body => JSON.parse(ctx.doPost({postData: {contents: JSON.stringify(body)}}));
   const must = body => { const r = call(body); if (!r.ok) throw new Error(r.error); return r.data; };
-  return {call, must};
+  return {call, must, triggers, run: code => vm.runInContext(code, ctx), sheet: n => sheets[n]};
 }
 module.exports = {createServer};

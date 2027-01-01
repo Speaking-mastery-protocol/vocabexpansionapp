@@ -10,7 +10,8 @@ const CARD_LIMIT_MSG = 'A deck can hold up to 10 cards.';
 const SCHEMA = {
   Users: ['UserID','Username','DisplayName','PasswordHash','Salt','Role','Active','CreatedAt','LastLogin','FailedLogins','LockedUntil'],
   Topics: ['TopicID','UserID','ParentID','Name','Type','CreatedAt'],
-  Decks: ['DeckID','UserID','TopicID','Name','CardLimit','Open','OpenedAt','CreatedAt','SourceDeckID'],
+  Decks: ['DeckID','UserID','TopicID','Name','CardLimit','Open','OpenedAt','CreatedAt','SourceDeckID',
+    /* learner copies: */ 'AssignMode','AssignOrder','UnassignedAt', /* library decks: */ 'AutoAssign'],
   Cards: ['CardID','DeckID','UserID','Front','Back','Note','Level','Streak','GoalSeconds','BestSeconds','Attempts','LastShownAt','Level3QueuePos','WordCount','CreatedAt','SourceCardID'],
   Sessions: ['SessionID','UserID','DeckID','StartedAt','EndedAt','Status','DayNumber','LocalDate'],
   Attempts: ['AttemptID','SessionID','CardID','UserID','Mode','StartedAt','TimeSeconds','GoalSeconds','Success','WordsRetrieved','WordsTotal','LevelBefore','LevelAfter','ClientID','TimedOut','RetrievedJson','WordsJson'],
@@ -52,7 +53,8 @@ function doPost(e) {
   let body;
   try { body = JSON.parse(e.postData.contents); }
   catch (err) { return out({ok: false, error: 'Bad request.'}); }
-  const writes = body.action !== 'getData';
+  /* sugRunNow waits for Gemini, so it takes the lock itself, only while it saves */
+  const writes = body.action !== 'getData' && body.action !== 'sugRunNow';
   const lock = LockService.getScriptLock();
   try {
     if (writes) lock.waitLock(20000);
@@ -74,7 +76,7 @@ function handle(b) {
     const u = authUser(b.token);
     if (b.userId) {
       if (u.Role !== 'admin') throw new Error('Not allowed.');
-      return userData(b.userId, cleanDate(b.localDate));
+      return userData(b.userId, cleanDate(b.localDate), true);
     }
     return userData(u.UserID, cleanDate(b.localDate));
   }
@@ -256,13 +258,35 @@ function evaluate(decks, cards) {
   return info;
 }
 
+/* Which decks a learner sees.
+   - Unassigned copies are hidden but kept, so their history stays.
+   - Up to MAX_DECKS unfinished decks show at once. Personal decks are always there; assigned decks fill the free
+     places in the admin's order, and a mastered deck frees its place for the next in line.
+   - Override: while an unfinished assigned deck has mode 'override', personal decks are hidden. */
+const isAssigned = d => !!d.SourceDeckID && !d.UnassignedAt;
+const byOrder = (a, b) => (Number(a.AssignOrder) || 0) - (Number(b.AssignOrder) || 0) || (Number(a.CreatedAt) || 0) - (Number(b.CreatedAt) || 0);
+function deckPlan(decks, info) {
+  const stage = d => info[d.DeckID].stage;
+  const active = decks.filter(d => !d.UnassignedAt);
+  const assigned = active.filter(isAssigned).sort(byOrder);
+  const todo = assigned.filter(d => stage(d) !== 'mastered' && stage(d) !== 'empty');
+  const override = todo.some(d => d.AssignMode === 'override');
+  const personal = active.filter(d => !isAssigned(d));
+  const used = override ? 0 : personal.filter(d => d.Name !== LOST_DECK && stage(d) !== 'mastered').length;
+  const current = todo.slice(0, Math.max(0, MAX_DECKS - used));
+  const visible = new Set([...(override ? [] : personal), ...assigned.filter(d => stage(d) === 'mastered'), ...current].map(d => d.DeckID));
+  return {visible, assigned, override, waiting: todo.length - current.length};
+}
+
 /* A learner may create a new deck only while they have fewer than MAX_DECKS (Lost Cards excluded),
    or when every one of their decks is Mastered. */
 function canCreateDeck(u) {
-  const ds = rows('Decks').filter(d => d.UserID === u.UserID && d.Name !== LOST_DECK);
-  if (ds.length < MAX_DECKS) return true;
+  const ds = rows('Decks').filter(d => d.UserID === u.UserID && d.Name !== LOST_DECK && !d.UnassignedAt);
   const cards = rows('Cards').filter(c => c.UserID === u.UserID);
   const info = evaluate(ds, cards);
+  const plan = deckPlan(ds, info);
+  if (plan.override || plan.waiting) return false; /* the next place belongs to an assigned deck */
+  if (ds.length < MAX_DECKS) return true;
   return ds.every(d => info[d.DeckID].stage === 'mastered');
 }
 
@@ -351,6 +375,7 @@ function deleteDeck(u, b) {
   const deck = rows('Decks').find(d => d.DeckID === b.deckId && d.UserID === u.UserID);
   if (!deck) throw new Error('Deck not found.');
   if (deck.Name === LOST_DECK) throw new Error('The Lost Cards deck cannot be deleted.');
+  if (isAssigned(deck)) throw new Error('This deck was assigned to you, so it cannot be deleted.');
   const lost = lostDeckFor(u);
   const cards = rows('Cards').filter(c => c.DeckID === deck.DeckID && c.UserID === u.UserID);
   cards.forEach(c => { c.DeckID = lost.DeckID; updateRow('Cards', c); });
@@ -419,6 +444,8 @@ function pickLevel3(pool, n, dirty) {
   return chosen;
 }
 
+/* A deck that was hidden or unassigned meanwhile is still accepted here: the phone app may be sending
+   practice that was done offline before the change, and it belongs in the learner's history. */
 function startSession(u, b) {
   const localDate = cleanDate(b.localDate);
   const decks = rows('Decks').filter(d => d.UserID === u.UserID);
@@ -531,16 +558,21 @@ function finishSession(u, b) {
 const LEARNER = {saveTopic, saveDeck, saveCard, deleteCard, deleteDeck, moveCard, setGoal, openDeck, startSession, saveAttempt, finishSession};
 
 /* ---------- Read model for the app ---------- */
-function userData(userId, localDate) {
+function userData(userId, localDate, forAdmin) {
   const decks0 = rows('Decks').filter(d => d.UserID === userId);
   const cards0 = rows('Cards').filter(c => c.UserID === userId);
   const sess0 = rows('Sessions').filter(s => s.UserID === userId);
   const atts = rows('Attempts').filter(a => a.UserID === userId);
   const info = evaluate(decks0, cards0);
+  const plan = deckPlan(decks0, info);
+  const shown = d => forAdmin ? !d.UnassignedAt : plan.visible.has(d.DeckID);
   const sum = (arr, k) => arr.reduce((t, x) => t + (Number(x[k]) || 0), 0);
   return {
     topics: rows('Topics').filter(t => t.UserID === userId).map(pub),
-    decks: decks0.map(d => ({...pub(d), ...info[d.DeckID]})),
+    decks: decks0.filter(shown).map(d => ({...pub(d), ...info[d.DeckID]})),
+    /* Names only, so history can still name decks that are hidden or unassigned */
+    hiddenDecks: decks0.filter(d => !shown(d)).map(d => ({DeckID: d.DeckID, Name: d.Name})),
+    noNewDecks: plan.override || plan.waiting > 0,
     cards: cards0.map(pub),
     sessions: sess0.map(s => {
       const a = atts.filter(x => x.SessionID === s.SessionID);
@@ -566,7 +598,7 @@ const ADMIN = {
       return {
         UserID: u.UserID, Username: u.Username, DisplayName: u.DisplayName, Active: isTrue(u.Active), LastLogin: u.LastLogin,
         Sessions: sessions.filter(s => s.UserID === u.UserID).length,
-        OpenDecks: myDecks.filter(d => info[d.DeckID].open).map(d => ({name: d.Name, stage: info[d.DeckID].stage}))
+        OpenDecks: myDecks.filter(d => info[d.DeckID].open && !d.UnassignedAt).map(d => ({name: d.Name, stage: info[d.DeckID].stage}))
       };
     });
   },
@@ -587,10 +619,11 @@ const ADMIN = {
     if (rows('Users').some(u => String(u.Username).trim().toLowerCase() === username.toLowerCase())) {
       throw new Error('That username is taken.');
     }
-    const salt = uid();
-    appendRow('Users', {UserID: uid(), Username: username, DisplayName: displayName, PasswordHash: hashPw(salt, pw), Salt: salt,
+    const salt = uid(), userId = uid();
+    appendRow('Users', {UserID: userId, Username: username, DisplayName: displayName, PasswordHash: hashPw(salt, pw), Salt: salt,
       Role: 'learner', Active: true, CreatedAt: now(), LastLogin: '', FailedLogins: 0, LockedUntil: 0});
     logAct('ADMIN', 'learner created', username);
+    autoAssign(userId);
     return {};
   },
 
@@ -742,8 +775,12 @@ function libSaveCard(b) {
   const card = {CardID: uid(), DeckID: deck.DeckID, UserID: LIB, Front: front, Back: back, Note: '', Level: 1, Streak: 0,
     GoalSeconds: 0, BestSeconds: '', Attempts: 0, LastShownAt: '', Level3QueuePos: 0, WordCount: words.length,
     CreatedAt: now(), SourceCardID: ''};
-  appendRow('Cards', card);
-  appendRows('Words', words.map((t, i) => ({WordID: uid(), CardID: card.CardID, Position: i + 1, Text: t})));
+  addCards([card]);
+  /* Learners who already have this deck get the new card too, if their copy has room */
+  const all = rows('Cards');
+  addCards(rows('Decks').filter(d => d.SourceDeckID === deck.DeckID && isAssigned(d))
+    .filter(d => all.filter(c => c.DeckID === d.DeckID).length < MAX_CARDS)
+    .map(d => copyCard(card, d)));
   logAct('ADMIN', 'library card created', front);
   return {};
 }
@@ -754,24 +791,174 @@ Object.assign(ADMIN, {
   libSaveDeck: b => libSaveDeck(b),
   libSaveCard: b => libSaveCard(b)
 });
+/* ---------- Assignments: giving library decks to learners ---------- */
+/* Each learner gets their own copy of the deck (SourceDeckID) and its cards (SourceCardID), with separate progress.
+   Unassigning hides the copy and keeps it. Assigning the same deck again brings that copy back with its progress. */
+const cleanMode = m => m === 'override' ? 'override' : 'add';
+
+/* Saves cards and their answer boxes together */
+function addCards(cards) {
+  appendRows('Cards', cards);
+  appendRows('Words', [].concat(...cards.map(c => parseWords(c.Back).map((t, i) => ({WordID: uid(), CardID: c.CardID, Position: i + 1, Text: t})))));
+}
+const copyCard = (src, deck) => ({CardID: uid(), DeckID: deck.DeckID, UserID: deck.UserID, Front: src.Front, Back: src.Back, Note: src.Note,
+  Level: 1, Streak: 0, GoalSeconds: 0, BestSeconds: '', Attempts: 0, LastShownAt: '', Level3QueuePos: 0,
+  WordCount: src.WordCount, CreatedAt: now(), SourceCardID: src.CardID});
+
+/* Adds the assignment columns to the live Sheet the first time they are needed */
+function needAssignCols() {
+  const h = header('Decks');
+  if (SCHEMA.Decks.some(k => !h.includes(k))) ensureSheet('Decks');
+}
+
+function libDeck(id) {
+  const d = rows('Decks').find(x => x.DeckID === id && x.UserID === LIB);
+  if (!d) throw new Error('Deck not found.');
+  return d;
+}
+
+/* Gives one library deck to several learners. orderOf(userId) is optional; the default is the end of the learner's line. */
+function assignDeck(src, userIds, mode, orderOf) {
+  if (!userIds.length) return;
+  const cards = rows('Cards').filter(c => c.DeckID === src.DeckID);
+  if (!cards.length) throw new Error('"' + src.Name + '" has no cards yet. Add cards before assigning it.');
+  const decks = rows('Decks'), topics = rows('Topics');
+  const libTopic = topics.find(t => t.TopicID === src.TopicID && t.UserID === LIB);
+  const newTopics = [], newDecks = [];
+  userIds.forEach(userId => {
+    const mine = decks.filter(d => d.UserID === userId);
+    const order = orderOf ? orderOf(userId) : Math.max(0, ...mine.filter(isAssigned).map(d => Number(d.AssignOrder) || 0)) + 1;
+    const old = mine.find(d => d.SourceDeckID === src.DeckID);
+    if (old) {
+      Object.assign(old, {UnassignedAt: '', AssignMode: mode, AssignOrder: order});
+      updateRow('Decks', old);
+      return;
+    }
+    /* The copy goes in the learner's topic of the same name, created if needed */
+    let topic = null;
+    if (libTopic) {
+      const same = t => t.UserID === userId && String(t.Name).trim().toLowerCase() === String(libTopic.Name).trim().toLowerCase();
+      topic = topics.find(same);
+      if (!topic) {
+        topic = {TopicID: uid(), UserID: userId, ParentID: '', Name: libTopic.Name, Type: 'topic', CreatedAt: now()};
+        newTopics.push(topic);
+      }
+    }
+    newDecks.push({DeckID: uid(), UserID: userId, TopicID: topic ? topic.TopicID : '', Name: src.Name, CardLimit: MAX_CARDS,
+      Open: true, OpenedAt: now(), CreatedAt: now(), SourceDeckID: src.DeckID, AssignMode: mode, AssignOrder: order, UnassignedAt: '', AutoAssign: ''});
+  });
+  appendRows('Topics', newTopics);
+  appendRows('Decks', newDecks);
+  addCards([].concat(...newDecks.map(d => cards.map(c => copyCard(c, d)))));
+}
+
+function unassignCopies(copies) {
+  copies.forEach(d => { d.UnassignedAt = now(); updateRow('Decks', d); });
+}
+
+/* New learners receive every deck whose "new learners" switch is on */
+function autoAssign(userId) {
+  rows('Decks').filter(d => d.UserID === LIB && d.AutoAssign).sort((a, b) => Number(a.CreatedAt) - Number(b.CreatedAt)).forEach(d => {
+    if (rows('Cards').some(c => c.DeckID === d.DeckID)) assignDeck(d, [userId], cleanMode(d.AutoAssign));
+  });
+}
+
+const learnerRow = id => {
+  const u = rows('Users').find(x => x.UserID === id && x.Role === 'learner');
+  if (!u) throw new Error('Learner not found.');
+  return u;
+};
+function learnerCopyCard(b) {
+  const c = rows('Cards').find(x => x.CardID === b.cardId && x.UserID !== LIB);
+  if (!c) throw new Error('Card not found.');
+  return c;
+}
+
 Object.assign(ADMIN, {
+  /* Who has this deck */
+  asgDeck: b => {
+    const src = libDeck(b.deckId), copies = rows('Decks').filter(d => d.SourceDeckID === src.DeckID && isAssigned(d));
+    return {deckId: src.DeckID, name: src.Name, auto: src.AutoAssign ? cleanMode(src.AutoAssign) : '',
+      assigned: copies.map(d => ({userId: d.UserID, mode: cleanMode(d.AssignMode)}))};
+  },
+
+  /* Saves the full list of learners for one deck. mode applies to learners being added. */
+  asgSaveDeck: b => {
+    needAssignCols();
+    const src = libDeck(b.deckId), want = new Set(Array.isArray(b.userIds) ? b.userIds : []), mode = cleanMode(b.mode);
+    const learners = new Set(rows('Users').filter(u => u.Role === 'learner').map(u => u.UserID));
+    const copies = rows('Decks').filter(d => d.SourceDeckID === src.DeckID && isAssigned(d));
+    const have = new Set(copies.map(d => d.UserID));
+    const add = [...want].filter(id => learners.has(id) && !have.has(id)), drop = copies.filter(d => !want.has(d.UserID));
+    const auto = b.auto === true ? mode : '';
+    if ((add.length || auto) && !rows('Cards').some(c => c.DeckID === src.DeckID)) {
+      throw new Error('"' + src.Name + '" has no cards yet. Add cards before assigning it.');
+    }
+    unassignCopies(drop);
+    assignDeck(src, add, mode);
+    if (String(src.AutoAssign || '') !== auto) { src.AutoAssign = auto; updateRow('Decks', src); }
+    logAct('ADMIN', 'deck assigned', src.Name + ': ' + add.length + ' added, ' + drop.length + ' removed' + (auto ? ', all new learners' : ''));
+    return {added: add.length, removed: drop.length};
+  },
+
+  /* Saves one learner's assigned decks, in order. mode applies to all of them. */
+  asgSaveLearner: b => {
+    needAssignCols();
+    const u = learnerRow(b.userId), ids = [...new Set(Array.isArray(b.deckIds) ? b.deckIds : [])], mode = cleanMode(b.mode);
+    const copies = rows('Decks').filter(d => d.UserID === u.UserID && isAssigned(d));
+    const have = new Map(copies.map(d => [d.SourceDeckID, d]));
+    const fresh = ids.filter(id => !have.has(id)).map(libDeck), cards = rows('Cards');
+    fresh.forEach(d => { if (!cards.some(c => c.DeckID === d.DeckID)) throw new Error('"' + d.Name + '" has no cards yet. Add cards before assigning it.'); });
+    const drop = copies.filter(d => !ids.includes(d.SourceDeckID));
+    unassignCopies(drop);
+    ids.forEach((id, i) => {
+      const d = have.get(id);
+      if (d && (Number(d.AssignOrder) !== i + 1 || d.AssignMode !== mode)) { d.AssignOrder = i + 1; d.AssignMode = mode; updateRow('Decks', d); }
+    });
+    fresh.forEach(src => assignDeck(src, [u.UserID], mode, () => ids.indexOf(src.DeckID) + 1));
+    logAct('ADMIN', 'assigned decks saved', u.Username + ': ' + fresh.length + ' added, ' + drop.length + ' removed');
+    return {added: fresh.length, removed: drop.length};
+  },
+
+  asgUnassign: b => {
+    const d = rows('Decks').find(x => x.DeckID === b.deckId && isAssigned(x));
+    if (!d) throw new Error('Deck not found.');
+    unassignCopies([d]);
+    logAct('ADMIN', 'deck unassigned', learnerRow(d.UserID).Username + ': ' + d.Name);
+    return {};
+  },
+
+  /* Changes one learner's card only. It is unlinked, so later library edits do not overwrite it. */
+  asgSaveCopyCard: b => {
+    const front = String(b.front || '').trim(), words = parseWords(b.back);
+    if (!front || !words.length) throw new Error('Question and answer are required.');
+    const c = learnerCopyCard(b);
+    Object.assign(c, {Front: front, Back: words.join('\n'), WordCount: words.length, SourceCardID: ''});
+    updateRow('Cards', c);
+    replaceWords(c.CardID, words);
+    logAct('ADMIN', 'learner card edited', front);
+    return {};
+  },
+
+  asgDeleteCopyCard: b => {
+    const c = learnerCopyCard(b);
+    deleteRows('Words', rows('Words').filter(w => w.CardID === c.CardID));
+    deleteRows('Cards', [c]);
+    logAct('ADMIN', 'learner card deleted', c.Front);
+    return {};
+  },
+
   adminLearnerDecks: b => {
-    const u = rows('Users').find(x => x.UserID === b.userId && x.Role === 'learner');
-    if (!u) throw new Error('Learner not found.');
-    const mine = rows('Decks').filter(d => d.UserID === u.UserID);
-    const cards = rows('Cards').filter(c => c.UserID === u.UserID);
-    const info = evaluate(mine, cards);
-    const libDecks = rows('Decks').filter(d => d.UserID === LIB);
-    const libTopics = rows('Topics').filter(t => t.UserID === LIB);
-    return mine.filter(d => d.SourceDeckID).map(d => {
-      const src = libDecks.find(x => x.DeckID === d.SourceDeckID);
-      const topic = src ? libTopics.find(t => t.TopicID === src.TopicID) : null;
+    const u = learnerRow(b.userId), all = rows('Decks');
+    const mine = all.filter(d => d.UserID === u.UserID), cards = rows('Cards').filter(c => c.UserID === u.UserID);
+    const info = evaluate(mine, cards), plan = deckPlan(mine, info);
+    const libDecks = all.filter(d => d.UserID === LIB), libTopics = rows('Topics').filter(t => t.UserID === LIB);
+    return plan.assigned.map(d => {
+      const src = libDecks.find(x => x.DeckID === d.SourceDeckID), topic = src && libTopics.find(t => t.TopicID === src.TopicID);
       const i = info[d.DeckID];
-      return {
-        deckId: d.DeckID, name: d.Name, topic: topic ? topic.Name : 'No topic',
-        stage: i.stage, open: i.open, count: i.count,
-        cards: cards.filter(c => c.DeckID === d.DeckID).map(c => ({cardId: c.CardID, front: c.Front, level: +c.Level}))
-      };
+      return {deckId: d.DeckID, sourceId: d.SourceDeckID, name: d.Name, topic: topic ? topic.Name : 'No topic', mode: cleanMode(d.AssignMode),
+        stage: i.stage, open: i.open, count: i.count, visible: plan.visible.has(d.DeckID),
+        cards: cards.filter(c => c.DeckID === d.DeckID).map(c => ({cardId: c.CardID, front: c.Front, back: c.Back, level: +c.Level}))};
     });
   }
 });
@@ -810,19 +997,18 @@ Object.assign(ADMIN, {
 });
 /***** Suggestions: Gemini drafts for the admin library (review-first) *****/
 const SUG_QUEUE_MAX = 10;     /* generation stops when this many drafts are Pending */
-const SUG_DAILY_MAX = 50;     /* ceiling per run */
-const SUG_BATCH = 5;          /* decks per Gemini call */
-const SUG_MAX_CALLS = 4;      /* Gemini calls per run */
-const SUG_MIN_EXAMPLES = 10;  /* library decks with cards needed before generation runs */
-const SUG_MAX_BLOCKS = 12;
+const SUG_BATCH = 2;          /* decks per Gemini call: small, so each answer arrives quickly */
+const SUG_MAX_CALLS = 8;      /* Gemini calls per daily run */
+const SUG_ASK_CARDS = 13;     /* asked for per deck, so 10 remain after repeats are dropped */
+const SUG_MAX_BLOCKS = 16;
 const SUG_TRIGGER_HOUR = 6;
-const SUG_MODEL = 'gemini-3.1-flash-lite';
+const SUG_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite']; /* the second is used if Google retires the first */
 
 SCHEMA.Suggestions = ['SuggestionID','Status','CreatedAt','ReviewedAt','TopicName','DeckName','Payload','Source','Error'];
 ['Payload','TopicName','DeckName','Source','Error'].forEach(k => TEXT_COLS.add(k));
 
 const sugEnabled = () => prop('SUG_ENABLED') === 'true';
-const sugModel = () => prop('GEMINI_MODEL') || SUG_MODEL;
+const sugModels = () => prop('GEMINI_MODEL') ? [prop('GEMINI_MODEL')] : SUG_MODELS;
 const pendingCount = () => rows('Suggestions').filter(s => s.Status === 'Pending').length;
 
 function sugPayload(s) {
@@ -870,17 +1056,25 @@ function sugProfile() {
   };
 }
 
-function sugPrompt(ctx, n, takenDecks, takenFronts) {
+/* Shown to Gemini while the library is small. It is the format of the admin's own cards. */
+const SUG_EXAMPLE = {topic: 'Money words', name: 'Money definitions', cards: [
+  {front: 'What is the definition of Expense?', blocks: ['1. Money spent', 'to purchase goods,', 'services, or resources.', '2. An amount of money', 'required to maintain', 'or operate something.']},
+  {front: 'What is the definition of Budget?', blocks: ['1. A financial plan', 'that estimates', 'how much money', 'will be earned', 'and spent', 'over a specific period.', '2. The amount of spending', 'available', 'or allocated', 'for a particular purpose.']}
+]};
+
+function sugPrompt(ctx, n, takenDecks, takenFronts, theme) {
   return [
-    'You write vocabulary decks for an English speaking-practice app.',
-    'Structure: a Topic holds Decks. A Deck is a sub-topic, for example "Income" inside "Money words". A Deck holds 1 to 10 Cards. A Card has a Front (the word or phrase the learner sees) and Blocks (answer boxes, one per line). Blocks are the members of that word family or closely related expressions the learner must recall. Each block is short: a word or a short phrase.',
-    'Copy the style of the example decks: naming, number of cards, number of blocks, length of fronts and blocks, and how deep each word family goes.',
-    `Propose exactly ${n} new decks. Place each deck under an existing topic when it fits; otherwise propose a new topic name.`,
+    'You write vocabulary decks for an English speaking-practice app. Learners read a question, then say the answer out loud from memory.',
+    'Structure: a Topic (for example "Money words") holds Decks. A Deck is one sub-topic of it (for example "Income") and its cards cover the words of that family (for example salary, wage, bonus).',
+    'Each card asks for the definition of one word. The front copies the wording of the example cards, such as "What is the definition of Expense?".',
+    'The blocks are the definition itself, cut into short spoken chunks of 1 to 5 words, in order, so that reading them one after the other gives the full definition. Use one or two numbered senses, like the examples, and 4 to 12 blocks per card. Use plain, accurate English.',
+    `Write exactly ${n} new deck${n === 1 ? '' : 's'} with exactly ${SUG_ASK_CARDS} cards each. Every card must be about a different word.`,
+    theme ? 'The admin asked for decks about: ' + JSON.stringify(theme) + '. Every deck must be about that.'
+      : 'Place a deck under an existing topic when it fits; otherwise propose a new, useful topic. Vary the topics.',
     'Existing topics: ' + JSON.stringify(ctx.topics),
-    'Example decks from the library: ' + JSON.stringify(ctx.sample),
+    'Example decks. Copy their style: ' + JSON.stringify(ctx.sample),
     'Do not use these deck names: ' + JSON.stringify(takenDecks),
     'Do not use these card questions: ' + JSON.stringify(takenFronts),
-    'Only include blocks you are confident are correct.',
     'Respond with JSON only, in this shape: {"decks":[{"topic":"...","name":"...","cards":[{"front":"...","blocks":["...","..."]}]}]}'
   ].join('\n');
 }
@@ -888,84 +1082,105 @@ function sugPrompt(ctx, n, takenDecks, takenFronts) {
 function geminiCall(prompt) {
   const key = prop('GEMINI_API_KEY');
   if (!key) throw new Error('GEMINI_API_KEY is not set in Script Properties.');
-  const res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + sugModel() + ':generateContent', {
-    method: 'post', contentType: 'application/json', muteHttpExceptions: true,
-    headers: {'x-goog-api-key': key},
-    payload: JSON.stringify({contents: [{parts: [{text: prompt}]}],
-      generationConfig: {responseMimeType: 'application/json', temperature: 0.8}})
-  });
-  if (res.getResponseCode() !== 200) {
-    throw new Error('Gemini returned ' + res.getResponseCode() + '. Check the key, the model name and your daily quota.');
+  let res, code;
+  for (const model of sugModels()) {
+    res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', {
+      method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+      headers: {'x-goog-api-key': key},
+      payload: JSON.stringify({contents: [{parts: [{text: prompt}]}],
+        generationConfig: {responseMimeType: 'application/json', temperature: 0.8}})
+    });
+    code = res.getResponseCode();
+    if (code !== 404) break;
   }
+  if (code === 429) throw new Error('The free Gemini limit is used up for now. Try again later.');
+  if (code === 400 || code === 401 || code === 403) throw new Error('Gemini refused the request (' + code + '). Check GEMINI_API_KEY in Script Properties.');
+  if (code !== 200) throw new Error('Gemini is not answering (' + code + '). Try again in a few minutes.');
   const data = JSON.parse(res.getContentText());
   const cand = data.candidates && data.candidates[0];
-  const text = cand && cand.content && cand.content.parts && cand.content.parts[0] && cand.content.parts[0].text;
+  const text = ((cand && cand.content && cand.content.parts) || []).filter(p => p.text && !p.thought).map(p => p.text).join('');
   if (!text) throw new Error('Gemini returned no text.');
   try { return JSON.parse(text); }
-  catch (_) { throw new Error('Gemini returned invalid JSON.'); }
+  catch (_) { throw new Error('Gemini returned an unreadable answer. Try again.'); }
 }
 
-/* Generates drafts until the queue is full, the daily ceiling is hit, or the call budget runs out */
-function suggestRun(force) {
-  if (!force && !sugEnabled()) return {skipped: 'daily run is off'};
-  const pending = pendingCount();
-  if (pending >= SUG_QUEUE_MAX) return {skipped: 'queue full', pending};
-  const profile = sugProfile();
+function withLock(f) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try { return f(); } finally { lock.releaseLock(); }
+}
+
+/* Deck names and questions already in the library or waiting for review */
+function sugTaken(profile) {
+  const decks = new Set(), fronts = new Set(), low = x => String(x || '').trim().toLowerCase();
+  const add = (name, cards) => { decks.add(low(name)); (cards || []).forEach(c => fronts.add(low(c.front))); };
+  profile.decks.forEach(d => add(d.name, d.cards));
+  rows('Suggestions').forEach(s => {
+    if (s.Status === 'Rejected') return decks.add(low(s.DeckName)); /* not proposed again */
+    const p = s.Status === 'Pending' ? sugPayload(s) : null;
+    if (p) add(p.name, p.cards);
+  });
+  return {decks, fronts};
+}
+
+/* Turns one raw deck into a draft of exactly MAX_CARDS new cards, or returns null */
+function sugDraft(raw, taken) {
+  const seen = new Set(taken.fronts);
+  const cards = (raw && Array.isArray(raw.cards) ? raw.cards : []).filter(c => {
+    const k = String((c && c.front) || '').trim().toLowerCase();
+    if (!k || seen.has(k)) return false;
+    try { sugCheck({topic: 'x', name: 'x', cards: [c]}); } catch (_) { return false; }
+    seen.add(k);
+    return true;
+  }).slice(0, MAX_CARDS);
+  if (cards.length < MAX_CARDS) return null;
+  try {
+    const d = sugCheck({topic: raw.topic, name: raw.name, cards});
+    return taken.decks.has(d.name.toLowerCase()) ? null : d;
+  } catch (_) { return null; }
+}
+
+/* One Gemini call. The lock is held only while saving, so learners can keep practising meanwhile. */
+function suggestStep(theme, want) {
+  const profile = sugProfile(), taken = sugTaken(profile);
   const examples = profile.decks.filter(d => d.cards.length);
-  if (examples.length < SUG_MIN_EXAMPLES) {
-    return {skipped: 'needs ' + SUG_MIN_EXAMPLES + ' library decks with cards', examples: examples.length};
-  }
-
-  const takenDecks = new Set(), takenFronts = new Set();
-  profile.decks.forEach(d => {
-    takenDecks.add(String(d.name).trim().toLowerCase());
-    d.cards.forEach(c => takenFronts.add(String(c.front).trim().toLowerCase()));
-  });
-  rows('Suggestions').filter(s => s.Status === 'Pending').forEach(s => {
-    const p = sugPayload(s);
-    if (!p) return;
-    takenDecks.add(String(p.name || '').trim().toLowerCase());
-    (p.cards || []).forEach(c => takenFronts.add(String(c.front || '').trim().toLowerCase()));
-  });
-
-  const need = Math.min(SUG_QUEUE_MAX - pending, SUG_DAILY_MAX);
-  let added = 0, rejected = 0, calls = 0;
-  while (added < need && calls < SUG_MAX_CALLS) {
-    const want = Math.min(SUG_BATCH, need - added);
-    const sample = shuffle(examples).slice(0, 12);
-    const data = geminiCall(sugPrompt({topics: profile.topics, sample}, want,
-      [...takenDecks].slice(0, 400), [...takenFronts].slice(0, 600)));
-    calls++;
-    const list = Array.isArray(data && data.decks) ? data.decks : [];
-    if (!list.length) break;
-
+  const sample = examples.length ? shuffle(examples).slice(0, 6) : [SUG_EXAMPLE];
+  const data = geminiCall(sugPrompt({topics: profile.topics, sample}, want, [...taken.decks].slice(0, 400), [...taken.fronts].slice(-600), theme));
+  const list = Array.isArray(data && data.decks) ? data.decks : [];
+  return withLock(() => {
+    const now2 = sugTaken(sugProfile());
+    let room = SUG_QUEUE_MAX - pendingCount(), added = 0;
     list.forEach(raw => {
-      if (added >= need) return;
-      let draft;
-      try { draft = sugCheck(raw); }
-      catch (_) { rejected++; return; }
-      const key = draft.name.toLowerCase();
-      if (takenDecks.has(key)) { rejected++; return; }
-      /* Drop only the duplicate cards, keep the rest of the deck */
-      draft.cards = draft.cards.filter(c => !takenFronts.has(c.front.toLowerCase()));
-      if (!draft.cards.length) { rejected++; return; }
-      takenDecks.add(key);
-      draft.cards.forEach(c => takenFronts.add(c.front.toLowerCase()));
+      const draft = room > 0 ? sugDraft(raw, now2) : null;
+      if (!draft) return;
+      now2.decks.add(draft.name.toLowerCase());
+      draft.cards.forEach(c => now2.fronts.add(c.front.toLowerCase()));
       appendRow('Suggestions', {SuggestionID: uid(), Status: 'Pending', CreatedAt: now(), ReviewedAt: '',
         TopicName: draft.topic, DeckName: draft.name, Payload: JSON.stringify(draft), Source: 'gemini', Error: ''});
-      added++;
+      added++; room--;
     });
+    logAct('ADMIN', 'suggestions generated', added + ' deck(s) added' + (theme ? ' about ' + theme : ''));
+    return added;
+  });
+}
+
+/* Daily run: fills the queue. From the admin console (now: true): one step per request, and the screen asks again. */
+function suggestRun(o) {
+  if (!o.now && !sugEnabled()) return {skipped: 'daily run is off'};
+  withLock(() => ensureSheet('Suggestions'));
+  const theme = String(o.theme || '').trim().slice(0, 120);
+  let added = 0, pending = pendingCount();
+  for (let calls = 0; pending < SUG_QUEUE_MAX && calls < (o.now ? 1 : SUG_MAX_CALLS); calls++) {
+    const n = suggestStep(theme, Math.min(SUG_BATCH, SUG_QUEUE_MAX - pending));
+    added += n; pending += n;
   }
-  logAct('ADMIN', 'suggestions generated', added + ' added, ' + rejected + ' dropped, ' + calls + ' call(s)');
-  return {added, rejected, calls, pending: pending + added};
+  return {added, pending, queueMax: SUG_QUEUE_MAX};
 }
 
 /* Time-driven trigger entry point. Run sugInstallTrigger() once from the editor. */
 function suggestTrigger() {
-  const lock = LockService.getScriptLock();
-  try { lock.waitLock(20000); suggestRun(false); }
-  catch (err) { logAct('ADMIN', 'suggestion run failed', err.message); }
-  finally { try { lock.releaseLock(); } catch (_) {} }
+  try { suggestRun({}); }
+  catch (err) { withLock(() => logAct('ADMIN', 'suggestion run failed', err.message)); }
 }
 
 function sugInstallTrigger() {
@@ -990,13 +1205,9 @@ function sugAcceptDraft(s) {
   const deck = {DeckID: uid(), UserID: LIB, TopicID: topic.TopicID, Name: d.name, CardLimit: MAX_CARDS,
     Open: false, OpenedAt: '', CreatedAt: now(), SourceDeckID: ''};
   appendRow('Decks', deck);
-  d.cards.forEach(c => {
-    const card = {CardID: uid(), DeckID: deck.DeckID, UserID: LIB, Front: c.front, Back: c.blocks.join('\n'), Note: '',
-      Level: 1, Streak: 0, GoalSeconds: 0, BestSeconds: '', Attempts: 0, LastShownAt: '', Level3QueuePos: 0,
-      WordCount: c.blocks.length, CreatedAt: now(), SourceCardID: ''};
-    appendRow('Cards', card);
-    appendRows('Words', c.blocks.map((t, i) => ({WordID: uid(), CardID: card.CardID, Position: i + 1, Text: t})));
-  });
+  addCards(d.cards.map(c => ({CardID: uid(), DeckID: deck.DeckID, UserID: LIB, Front: c.front, Back: c.blocks.join('\n'), Note: '',
+    Level: 1, Streak: 0, GoalSeconds: 0, BestSeconds: '', Attempts: 0, LastShownAt: '', Level3QueuePos: 0,
+    WordCount: c.blocks.length, CreatedAt: now(), SourceCardID: ''})));
   return d;
 }
 
@@ -1007,14 +1218,8 @@ function pendingSuggestion(id) {
 }
 
 Object.assign(ADMIN, {
-  sugStatus: () => {
-    const profile = sugProfile();
-    return {
-      enabled: sugEnabled(), pending: pendingCount(), queueMax: SUG_QUEUE_MAX,
-      examples: profile.decks.filter(d => d.cards.length).length,
-      model: sugModel(), hasKey: !!prop('GEMINI_API_KEY')
-    };
-  },
+  sugStatus: () => ({enabled: sugEnabled(), pending: pendingCount(), queueMax: SUG_QUEUE_MAX, hour: SUG_TRIGGER_HOUR,
+    hasKey: !!prop('GEMINI_API_KEY')}),
 
   sugList: () => rows('Suggestions').filter(s => s.Status === 'Pending')
     .sort((a, b) => Number(a.CreatedAt) - Number(b.CreatedAt))
@@ -1022,12 +1227,13 @@ Object.assign(ADMIN, {
     .filter(x => x.draft),
 
   sugSetEnabled: b => {
+    if (b.enabled === true) sugInstallTrigger(); /* before saving, so the switch never says on without a schedule */
     PropertiesService.getScriptProperties().setProperty('SUG_ENABLED', b.enabled === true ? 'true' : 'false');
     logAct('ADMIN', 'suggestions ' + (b.enabled === true ? 'on' : 'off'));
     return {};
   },
 
-  sugRunNow: () => suggestRun(true),
+  sugRunNow: b => suggestRun({now: true, theme: b.theme}),
 
   sugUpdate: b => {
     const s = pendingSuggestion(b.id);
