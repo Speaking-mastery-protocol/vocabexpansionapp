@@ -147,3 +147,23 @@ test('suggestions: short, repeated or rejected decks are dropped, a retired mode
   answer = [429, {}];
   assert.throws(() => admin('sugRunNow'), /limit is used up/);
 });
+
+test('suggestions: wrapped answers are read, one broken answer is retried, and a refused schema is dropped', () => {
+  const quiet = console.log; console.log = () => {};
+  try {
+    const json = JSON.stringify({decks: [fakeDeck(1)]}), list = JSON.stringify([fakeDeck(2)]);
+    const answers = ['Here are your decks:\n```json\n' + json + '\n```\nEnjoy!', '```json\n' + list + '\n```', json.slice(0, 200), {decks: [fakeDeck(3)]}, '{"decks": [', 'sorry'];
+    let calls = 0, refuse = false;
+    const {admin} = setup({gemini: (p, url, config) => {
+      if (refuse && config.responseJsonSchema) return [400, {}];
+      calls++; return [200, refuse ? {decks: [fakeDeck(4)]} : answers.shift()];
+    }});
+    assert.equal(admin('sugRunNow').added, 1);
+    assert.equal(admin('sugRunNow').added, 1);
+    assert.equal(admin('sugRunNow').added, 1);
+    assert.equal(calls, 4);
+    assert.throws(() => admin('sugRunNow'), /unreadable answer twice/);
+    refuse = true;
+    assert.equal(admin('sugRunNow').added, 1);
+  } finally { console.log = quiet; }
+});

@@ -1079,29 +1079,71 @@ function sugPrompt(ctx, n, takenDecks, takenFronts, theme) {
   ].join('\n');
 }
 
-function geminiCall(prompt) {
+/* The exact shape Gemini must answer in */
+const SUG_SCHEMA = (() => {
+  const text = {type: 'string'}, list = items => ({type: 'array', items});
+  const shape = props => ({type: 'object', properties: props, required: Object.keys(props)});
+  return shape({decks: list(shape({topic: text, name: text, cards: list(shape({front: text, blocks: list(text)}))}))});
+})();
+
+/* Reads the JSON even when the model wraps it in a code fence or adds a sentence around it. Returns null if it can't. */
+function sugParse(text) {
+  const t = String(text), tries = [t];
+  [['{', '}'], ['[', ']']].forEach(([open, close]) => {
+    const from = t.indexOf(open), to = t.lastIndexOf(close);
+    if (from >= 0 && to > from) tries.push(t.slice(from, to + 1));
+  });
+  for (const x of tries) {
+    try {
+      const v = JSON.parse(x);
+      if (Array.isArray(v)) return {decks: v};
+      if (v && Array.isArray(v.decks)) return v;
+      if (v && Array.isArray(v.cards)) return {decks: [v]};
+    } catch (_) { /* try the next form */ }
+  }
+  return null;
+}
+
+function geminiFetch(model, key, prompt, withSchema) {
+  const config = {responseMimeType: 'application/json'};
+  if (withSchema) config.responseJsonSchema = SUG_SCHEMA;
+  return UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', {
+    method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+    headers: {'x-goog-api-key': key},
+    payload: JSON.stringify({contents: [{parts: [{text: prompt}]}], generationConfig: config})
+  });
+}
+
+function geminiOnce(prompt) {
   const key = prop('GEMINI_API_KEY');
   if (!key) throw new Error('GEMINI_API_KEY is not set in Script Properties.');
   let res, code;
   for (const model of sugModels()) {
-    res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', {
-      method: 'post', contentType: 'application/json', muteHttpExceptions: true,
-      headers: {'x-goog-api-key': key},
-      payload: JSON.stringify({contents: [{parts: [{text: prompt}]}],
-        generationConfig: {responseMimeType: 'application/json', temperature: 0.8}})
-    });
+    res = geminiFetch(model, key, prompt, true);
     code = res.getResponseCode();
+    if (code === 400) { /* a model that does not know the schema setting */
+      res = geminiFetch(model, key, prompt, false);
+      code = res.getResponseCode();
+    }
     if (code !== 404) break;
   }
   if (code === 429) throw new Error('The free Gemini limit is used up for now. Try again later.');
   if (code === 400 || code === 401 || code === 403) throw new Error('Gemini refused the request (' + code + '). Check GEMINI_API_KEY in Script Properties.');
   if (code !== 200) throw new Error('Gemini is not answering (' + code + '). Try again in a few minutes.');
   const data = JSON.parse(res.getContentText());
-  const cand = data.candidates && data.candidates[0];
-  const text = ((cand && cand.content && cand.content.parts) || []).filter(p => p.text && !p.thought).map(p => p.text).join('');
-  if (!text) throw new Error('Gemini returned no text.');
-  try { return JSON.parse(text); }
-  catch (_) { throw new Error('Gemini returned an unreadable answer. Try again.'); }
+  const cand = (data.candidates && data.candidates[0]) || {};
+  const text = ((cand.content && cand.content.parts) || []).filter(p => p.text && !p.thought).map(p => p.text).join('');
+  const answer = text ? sugParse(text) : null;
+  /* For the script's own log: why an answer could not be read. It holds vocabulary text only. */
+  if (!answer) console.log('Unreadable Gemini answer. finishReason: ' + cand.finishReason + ', length: ' + text.length +
+    ', start: ' + text.slice(0, 300) + ' ... end: ' + text.slice(-300));
+  return answer;
+}
+
+function geminiCall(prompt) {
+  const answer = geminiOnce(prompt) || geminiOnce(prompt); /* one bad answer is not worth stopping for */
+  if (!answer) throw new Error('Gemini returned an unreadable answer twice. Try again in a few minutes.');
+  return answer;
 }
 
 function withLock(f) {
