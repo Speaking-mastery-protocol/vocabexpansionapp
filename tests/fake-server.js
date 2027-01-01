@@ -1,7 +1,7 @@
 /* Runs the real apps-script/Code.gs against an in-memory spreadsheet, for tests only. */
 const fs = require('fs'), vm = require('vm'), path = require('path'), crypto = require('crypto');
 
-/* gemini(prompt) -> [status, answer object], for the suggestions */
+/* gemini(prompt, url, config) -> [status, answer: an object, or a string sent as it is], for the suggestions */
 function createServer({gemini} = {}) {
   const sheets = {}, props = {ADMIN_USERNAME: 'boss', ADMIN_PASSWORD: 'secret', GEMINI_API_KEY: gemini ? 'test' : ''}, triggers = [];
   const makeSheet = () => {
@@ -21,8 +21,9 @@ function createServer({gemini} = {}) {
   const ctx = {
     console, Logger: {log() {}},
     UrlFetchApp: {fetch: (url, o) => {
-      const [code, answer] = gemini(JSON.parse(o.payload).contents[0].parts[0].text, url);
-      return {getResponseCode: () => code, getContentText: () => JSON.stringify({candidates: [{content: {parts: [{text: JSON.stringify(answer)}]}}]})};
+      const sent = JSON.parse(o.payload), [code, answer] = gemini(sent.contents[0].parts[0].text, url, sent.generationConfig);
+      const text = typeof answer === 'string' ? answer : JSON.stringify(answer);
+      return {getResponseCode: () => code, getContentText: () => JSON.stringify({candidates: [{content: {parts: [{text}]}}]})};
     }},
     ScriptApp: {getProjectTriggers: () => triggers, deleteTrigger: t => triggers.splice(triggers.indexOf(t), 1),
       newTrigger: f => { const b = {timeBased: () => b, everyDays: () => b, atHour: () => b, create: () => triggers.push({getHandlerFunction: () => f})}; return b; }},
